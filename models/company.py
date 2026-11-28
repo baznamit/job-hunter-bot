@@ -81,6 +81,7 @@ class ProviderConfig(BaseModel):
     public_base_url: str | None = None
 
     base_url: str | None = None
+    landing_url: str | None = None
     api_url: str | None = None
     page_name: str | None = None
     source: str | None = None

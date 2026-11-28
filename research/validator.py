@@ -244,8 +244,10 @@ def validate_registry(registry: CompanyRegistry) -> None:
             if not config.base_url:
                 missing.append("base_url")
 
-            if not config.token:
-                missing.append("token")
+            if not config.token and not config.landing_url:
+                missing.append("token or landing_url")
+            elif config.token and config.landing_url:
+                missing.append("only one of token or landing_url")
 
             if not config.source:
                 missing.append("source")

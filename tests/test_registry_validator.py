@@ -320,6 +320,33 @@ def test_cisco_uses_verified_workday_configuration(registry):
     assert company.roles == []
 
 
+def test_mphasis_uses_verified_ripplehire_configuration(registry):
+    company = next(
+        company
+        for company in registry.companies
+        if company.id == "mphasis"
+    )
+
+    assert company.name == "Mphasis"
+    assert company.enabled is True
+    assert company.provider.type.value == "ripplehire"
+    assert company.provider.status == ProviderStatus.VERIFIED
+    assert str(company.career_page) == (
+        "https://careers.mphasis.com/home/"
+        "hot-jobs/location-search/india.html"
+    )
+    assert company.provider.config.base_url == (
+        "https://mphasis.ripplehire.com/candidate"
+    )
+    assert company.provider.config.landing_url == (
+        "https://mphasis.ripplehire.com/ripplehire/careers"
+    )
+    assert company.provider.config.token is None
+    assert company.provider.config.source == "CAREERSITE"
+    assert company.provider.config.page_size == 25
+    assert company.provider.config.max_pages == 100
+
+
 def test_morganstanley_uses_verified_eightfold_configuration(registry):
     matches = [
         company

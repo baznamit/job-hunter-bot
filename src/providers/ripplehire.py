@@ -1,5 +1,5 @@
 import json
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import requests
 
@@ -20,20 +20,39 @@ class RippleHireAdapter(ProviderAdapter):
 
     provider_name = "RippleHire"
 
-    def _configuration(self, company: Company) -> tuple[str, str, str, int, int]:
+    def _configuration(
+        self,
+        company: Company,
+    ) -> tuple[str, str | None, str, int, int, str | None]:
         config = company.provider.config
         if not config.base_url:
             raise ValueError(
                 f"{company.name}: RippleHire provider requires base_url"
             )
-        if not config.token:
+        if bool(config.token) == bool(config.landing_url):
             raise ValueError(
-                f"{company.name}: RippleHire provider requires token"
+                f"{company.name}: RippleHire provider requires exactly one of "
+                "token or landing_url"
             )
         if not config.source:
             raise ValueError(
                 f"{company.name}: RippleHire provider requires source"
             )
+
+        if config.landing_url:
+            landing = urlparse(config.landing_url)
+            base = urlparse(config.base_url)
+            if (
+                landing.scheme != "https"
+                or not landing.hostname
+                or landing.username
+                or landing.password
+                or landing.hostname != base.hostname
+            ):
+                raise ValueError(
+                    f"{company.name}: RippleHire landing_url must use the "
+                    "same HTTPS host as base_url"
+                )
 
         page_size = config.page_size or _DEFAULT_PAGE_SIZE
         if not 1 <= page_size <= _MAX_PAGE_SIZE:
@@ -44,7 +63,14 @@ class RippleHireAdapter(ProviderAdapter):
 
         max_pages = min(config.max_pages or _MAX_PAGES, _MAX_PAGES)
         base_url = config.base_url.rstrip("/") + "/"
-        return base_url, config.token, config.source, page_size, max_pages
+        return (
+            base_url,
+            config.token,
+            config.source,
+            page_size,
+            max_pages,
+            config.landing_url,
+        )
 
     def _request_page(
         self,
@@ -92,29 +118,79 @@ class RippleHireAdapter(ProviderAdapter):
         return payload
 
     def _fetch_raw(self, company: Company) -> dict:
-        base_url, token, source, page_size, max_pages = self._configuration(
-            company
-        )
+        (
+            base_url,
+            token,
+            source,
+            page_size,
+            max_pages,
+            landing_url,
+        ) = self._configuration(company)
         session = requests.Session()
         session.headers.update(
             {
                 "User-Agent": (
                     "Mozilla/5.0 (compatible; JobHunterBot/1.0)"
                 ),
-                "Referer": (
-                    f"{base_url}?"
-                    f"{urlencode({'token': token, 'source': source})}"
-                ),
                 "X-Requested-With": "XMLHttpRequest",
             }
         )
 
-        # The public candidate site initializes a session before its listing call.
-        landing = session.get(
-            f"{base_url}?{urlencode({'token': token, 'source': source})}",
-            timeout=_TIMEOUT,
-        )
+        if landing_url:
+            landing = session.get(
+                landing_url,
+                timeout=_TIMEOUT,
+            )
+        else:
+            landing_page_url = (
+                f"{base_url}?"
+                f"{urlencode({'token': token, 'source': source})}"
+            )
+            session.headers.update(
+                {"Referer": landing_page_url}
+            )
+            landing = session.get(
+                landing_page_url,
+                timeout=_TIMEOUT,
+            )
         self._check_response(landing, company)
+
+        if token is None:
+            redirected = urlparse(landing.url)
+            base = urlparse(base_url)
+            if (
+                redirected.scheme != "https"
+                or redirected.hostname != base.hostname
+            ):
+                raise ValueError(
+                    f"{company.name}: RippleHire landing_url redirected to "
+                    "an unexpected host"
+                )
+
+            query = parse_qs(redirected.query)
+            token = (query.get("token") or [None])[0]
+            redirected_source = (
+                query.get("source") or [None]
+            )[0]
+            if not token:
+                raise ValueError(
+                    f"{company.name}: RippleHire landing_url did not provide "
+                    "a token"
+                )
+            if redirected_source != source:
+                raise ValueError(
+                    f"{company.name}: RippleHire landing_url source did not "
+                    "match the configured source"
+                )
+
+        session.headers.update(
+            {
+                "Referer": (
+                    f"{base_url}?"
+                    f"{urlencode({'token': token, 'source': source})}"
+                )
+            }
+        )
 
         first_page = self._request_page(
             session,
@@ -195,7 +271,13 @@ class RippleHireAdapter(ProviderAdapter):
                 f"{company.name}: RippleHire inventory count does not match total"
             )
 
-        return {"jobVoList": records, "totalJobCount": total}
+        return {
+            "jobVoList": records,
+            "totalJobCount": total,
+            "_ripplehire_access": {
+                "token": token,
+            },
+        }
 
     def parse(self, raw: dict | list, company: Company) -> list[Job]:
         if not isinstance(raw, dict):
@@ -209,8 +291,14 @@ class RippleHireAdapter(ProviderAdapter):
             )
 
         config = company.provider.config
+        access = raw.get("_ripplehire_access") or {}
+        token = access.get("token") or config.token
+        if not token:
+            raise ValueError(
+                f"{company.name}: RippleHire response is missing its access token"
+            )
         query = urlencode(
-            {"token": config.token, "source": config.source}
+            {"token": token, "source": config.source}
         )
         detail_base = f"{config.base_url.rstrip('/')}/?{query}#detail/job/"
         jobs: list[Job] = []
