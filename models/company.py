@@ -12,6 +12,7 @@ class CompanyCategory(str, Enum):
     ECOMMERCE = "E-Commerce"
     PRODUCT = "Product"
     DEVELOPER_TOOLS = "Developer Tools"
+    CONSULTING = "Consulting"
 
 
 class ProviderType(str, Enum):

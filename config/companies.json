@@ -1759,6 +1759,58 @@
       "roles": [],
       "supports_remote": false,
       "notes": "Official PwC India careers page links to PwC's Workday board. Live API validation and India job parsing/filtering verified on 2026-11-28; the board exposes a global inventory, with target eligibility handled by central filters."
+    },
+    {
+      "id": "kpmg_india",
+      "name": "KPMG India (KGS/KDN)",
+      "category": "Consulting",
+      "priority": 2,
+      "enabled": true,
+      "career_page": "https://kpmg.com/in/en/careers.html",
+      "provider": {
+        "type": "oracle",
+        "status": "tested",
+        "config": {
+          "host": "ejgk.fa.em2.oraclecloud.com",
+          "sites": [
+            {
+              "site_number": "CX_3",
+              "site_path": "CX_3",
+              "enabled": true
+            },
+            {
+              "site_number": "CX_3001",
+              "site_path": "CX_3001",
+              "enabled": true
+            }
+          ]
+        }
+      },
+      "locations": [],
+      "roles": [],
+      "supports_remote": false,
+      "notes": "KGS (CX_3) and KDN India (CX_3001) Oracle Candidate Experience sites were fetched and parsed with the Oracle adapter on 2026-11-28; overlapping requisitions are deduplicated. KPMG India KI uses a separate TalentRecruit portal and is not covered."
+    },
+    {
+      "id": "quantiphi",
+      "name": "Quantiphi",
+      "category": "AI",
+      "priority": 2,
+      "enabled": true,
+      "career_page": "https://quantiphi.com/careers/",
+      "provider": {
+        "type": "workday",
+        "status": "tested",
+        "config": {
+          "tenant": "quantiphi",
+          "cluster": "wd1",
+          "board": "Careers_at_Quantiphi"
+        }
+      },
+      "locations": [],
+      "roles": [],
+      "supports_remote": false,
+      "notes": "Official careers page links to this Workday board. Live Workday API validation and first-page parsing were verified on 2026-11-28; central filters select matching roles and locations."
     }
   ]
 }
