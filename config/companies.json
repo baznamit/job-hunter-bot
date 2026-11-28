@@ -1738,6 +1738,27 @@
       "roles": [],
       "supports_remote": false,
       "notes": "Official careers site uses the Greenhouse board API. Live Greenhouse adapter probe on 2026-11-28 returned 154 jobs, including 20 in Mumbai and none in Bengaluru."
+    },
+    {
+      "id": "pwc_india",
+      "name": "PwC India",
+      "category": "Product",
+      "priority": 1,
+      "enabled": true,
+      "career_page": "https://www.pwc.in/careers/job-search.html",
+      "provider": {
+        "type": "workday",
+        "status": "verified",
+        "config": {
+          "tenant": "pwc",
+          "cluster": "wd3",
+          "board": "Global_Experienced_Careers"
+        }
+      },
+      "locations": [],
+      "roles": [],
+      "supports_remote": false,
+      "notes": "Official PwC India careers page links to PwC's Workday board. Live API validation and India job parsing/filtering verified on 2026-11-28; the board exposes a global inventory, with target eligibility handled by central filters."
     }
   ]
 }

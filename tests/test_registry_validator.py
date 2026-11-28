@@ -272,6 +272,30 @@ def test_bakerhughes_uses_verified_workday_configuration(registry):
     assert "not yet verified" in company.notes
 
 
+def test_pwc_india_uses_verified_workday_configuration(registry):
+    company = next(
+        company
+        for company in registry.companies
+        if company.id == "pwc_india"
+    )
+
+    assert company.name == "PwC India"
+    assert company.enabled is True
+    assert company.priority == 1
+    assert company.provider.type == ProviderType.WORKDAY
+    assert company.provider.status == ProviderStatus.VERIFIED
+    assert str(company.career_page) == (
+        "https://www.pwc.in/careers/job-search.html"
+    )
+    assert company.provider.config.tenant == "pwc"
+    assert company.provider.config.cluster == "wd3"
+    assert company.provider.config.board == "Global_Experienced_Careers"
+    assert company.provider.config.boards == []
+    assert company.locations == []
+    assert company.roles == []
+    assert "global inventory" in company.notes
+
+
 def test_cisco_uses_verified_workday_configuration(registry):
     matches = [
         company
