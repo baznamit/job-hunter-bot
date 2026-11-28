@@ -8,6 +8,7 @@ from models.company import (
     ProviderStatus,
     ProviderType,
 )
+from src.filters import JobFilter
 from src.providers.bankofamerica import (
     BankOfAmericaAdapter,
 )
@@ -152,6 +153,34 @@ def test_parses_json_job():
         "26029961/"
         "software-engineer-iii"
     )
+
+
+def test_additional_locations_can_match_configured_city():
+    adapter = BankOfAmericaAdapter()
+    raw = {
+        "jobsList": [
+            {
+                "jobRequisitionId": "26043634",
+                "postingTitle": "Software Engineer- Apprentice",
+                "location": "Gandhinagar, India",
+                "additionalLocationsList": (
+                    "Gurugram, India; Mumbai, India; Chennai, India;"
+                ),
+                "jcrURL": (
+                    "/en-us/job-detail/26043634/"
+                    "software-engineer-apprentice-multiple-locations"
+                ),
+            }
+        ]
+    }
+
+    jobs = adapter.parse(raw, _company())
+
+    assert len(jobs) == 1
+    assert jobs[0].location == (
+        "Gandhinagar, India | Gurugram, India | Mumbai, India | Chennai, India"
+    )
+    assert JobFilter().should_include(jobs[0])
 
 
 def test_bofa_uses_end_pointer_pagination():

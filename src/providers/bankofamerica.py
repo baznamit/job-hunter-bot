@@ -392,6 +392,24 @@ class BankOfAmericaAdapter(
                 "location"
             )
 
+            location_parts = (
+                [str(location).strip()]
+                if location
+                else []
+            )
+            additional_locations = item.get(
+                "additionalLocationsList"
+            )
+            if isinstance(
+                additional_locations,
+                str,
+            ):
+                location_parts.extend(
+                    part.strip()
+                    for part in additional_locations.split(";")
+                    if part.strip()
+                )
+
             url = self._job_url(
                 item,
                 company,
@@ -436,8 +454,8 @@ class BankOfAmericaAdapter(
                     ).strip(),
                     company=company.name,
                     location=(
-                        str(location).strip()
-                        if location
+                        " | ".join(location_parts)
+                        if location_parts
                         else "Unknown"
                     ),
                     url=url,
