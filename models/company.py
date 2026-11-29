@@ -100,6 +100,9 @@ class ProviderConfig(BaseModel):
     source_id: str | None = None
 
     job_link_selector: str | None = None
+    listing_row_selector: str | None = None
+    job_title_selector: str | None = None
+    job_location_selector: str | None = None
     detail_limit: int | None = Field(
         default=None,
         ge=1,

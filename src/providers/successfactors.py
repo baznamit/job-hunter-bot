@@ -1,9 +1,11 @@
 import html
 import re
+import time
 from concurrent.futures import (
     ThreadPoolExecutor,
     as_completed,
 )
+from threading import local
 from urllib.parse import (
     urlencode,
     urljoin,
@@ -21,11 +23,15 @@ from .base import ProviderAdapter
 
 _TIMEOUT = 30
 _MAX_PAGES = 100
-_DETAIL_WORKERS = 6
+_DETAIL_WORKERS = 8
+_LISTING_FACET_WORKERS = 3
 
 
 class SuccessFactorsAdapter(ProviderAdapter):
     provider_name = "SuccessFactors"
+
+    def __init__(self) -> None:
+        self._thread_local = local()
 
     def _headers(self) -> dict[str, str]:
         return {
@@ -181,6 +187,53 @@ class SuccessFactorsAdapter(ProviderAdapter):
 
         return jobs
 
+    def _extract_listing_records(
+        self,
+        page_html: str,
+        company: Company,
+    ) -> dict[str, tuple[str, str]]:
+        config = company.provider.config
+        row_selector = config.listing_row_selector
+        title_selector = config.job_title_selector
+        location_selector = config.job_location_selector
+
+        if not all((row_selector, title_selector, location_selector)):
+            return {}
+
+        soup = BeautifulSoup(page_html, "html.parser")
+        try:
+            rows = soup.select(row_selector)
+            records: dict[str, tuple[str, str]] = {}
+            for row in rows:
+                title_link = row.select_one(title_selector)
+                location_node = row.select_one(location_selector)
+                if title_link is None or location_node is None:
+                    continue
+
+                href = html.unescape(title_link.get("href", ""))
+                if "/job/" not in href:
+                    continue
+
+                url = urljoin(config.base_url or "", href)
+                title = title_link.get_text(" ", strip=True)
+                location_text = location_node.get_text(" ", strip=True)
+                location_text = re.sub(
+                    r"\s*\+\s*\d+\s+more\b.*$",
+                    "",
+                    location_text,
+                    flags=re.IGNORECASE,
+                )
+                primary_location = location_text.split(",", 1)[0].strip()
+
+                if title and primary_location:
+                    records.setdefault(url, (title, primary_location))
+
+            return records
+        except SelectorSyntaxError as exc:
+            raise ValueError(
+                "Invalid SuccessFactors listing row/title/location selector"
+            ) from exc
+
     def _location_from_job_url(
         self,
         url: str,
@@ -265,9 +318,14 @@ class SuccessFactorsAdapter(ProviderAdapter):
         url: str,
         company: Company,
     ) -> str:
-        response = requests.get(
+        session = getattr(self._thread_local, "session", None)
+        if session is None:
+            session = requests.Session()
+            session.headers.update(self._headers())
+            self._thread_local.session = session
+
+        response = session.get(
             url,
-            headers=self._headers(),
             timeout=_TIMEOUT,
             allow_redirects=True,
         )
@@ -582,6 +640,8 @@ class SuccessFactorsAdapter(ProviderAdapter):
         self,
         company: Company,
         search_location: str | None = None,
+        diagnostics: dict[str, int] | None = None,
+        listing_records: dict[str, tuple[str, str]] | None = None,
     ) -> list[str]:
         """
         Fetch all unique job-detail URLs from the configured
@@ -608,6 +668,10 @@ class SuccessFactorsAdapter(ProviderAdapter):
         seen_page_signatures: set[
             tuple[str, ...]
         ] = set()
+        pages_fetched = 0
+        if diagnostics is not None:
+            diagnostics["pages"] = 0
+            diagnostics["urls"] = 0
 
         search_locations = (
             []
@@ -628,6 +692,16 @@ class SuccessFactorsAdapter(ProviderAdapter):
                 listing_url,
                 company,
             )
+            pages_fetched += 1
+            if diagnostics is not None:
+                diagnostics["pages"] = pages_fetched
+            if listing_records is not None:
+                listing_records.update(
+                    self._extract_listing_records(
+                        page_html,
+                        company,
+                    )
+                )
 
             urls = self._extract_job_urls(
                 page_html,
@@ -686,13 +760,17 @@ class SuccessFactorsAdapter(ProviderAdapter):
                 f"{_MAX_PAGES} pages"
             )
 
+        if diagnostics is not None:
+            diagnostics["pages"] = pages_fetched
+            diagnostics["urls"] = len(job_urls)
+
         return job_urls
 
     def _fetch_job_detail(
         self,
         company: Company,
         url: str,
-    ) -> Job | None:
+    ) -> tuple[Job | None, str]:
         try:
             page_html = self._fetch_html(
                 url,
@@ -704,7 +782,7 @@ class SuccessFactorsAdapter(ProviderAdapter):
             )
 
             if not title:
-                return None
+                return None, "missing_title"
 
             return Job(
                 id=self._extract_job_code(
@@ -723,10 +801,29 @@ class SuccessFactorsAdapter(ProviderAdapter):
                         page_html
                     )
                 ),
-            )
+            ), "parsed"
 
         except requests.RequestException:
-            return None
+            return None, "request_failure"
+
+    @staticmethod
+    def _merge_facet_locations(
+        job: Job,
+        url: str,
+        matched_locations: dict[str, list[str]],
+    ) -> Job:
+        if url not in matched_locations:
+            return job
+
+        locations = [job.location] if job.location != "Unknown" else []
+        locations.extend(
+            location
+            for location in matched_locations[url]
+            if location.lower() not in job.location.lower()
+        )
+        return job.model_copy(
+            update={"location": ", ".join(locations)}
+        )
 
     def fetch_jobs(
         self,
@@ -734,65 +831,206 @@ class SuccessFactorsAdapter(ProviderAdapter):
     ) -> list[Job]:
         config = company.provider.config
         matched_locations: dict[str, list[str]] = {}
+        listing_records: dict[str, tuple[str, str]] = {}
+        all_listing_urls: set[str] = set()
+        listing_elapsed = 0.0
+        listing_pages = 0
+        facet_count = 1
 
         if config.search_location_param and config.search_locations:
-            for location in dict.fromkeys(config.search_locations):
-                for url in self._fetch_raw(company, location):
+            locations = list(dict.fromkeys(config.search_locations))
+            facet_count = len(locations)
+            listing_started = time.perf_counter()
+
+            def fetch_location(location: str):
+                listing_diagnostics: dict[str, int] = {}
+                facet_records: dict[str, tuple[str, str]] = {}
+                listing_started = time.perf_counter()
+                try:
+                    urls = self._fetch_raw(
+                        company,
+                        location,
+                        listing_diagnostics,
+                        facet_records,
+                    )
+                except Exception as exc:
+                    elapsed = time.perf_counter() - listing_started
+                    self._emit_diagnostic(
+                        f"[SUCCESSFACTORS] company={company.id} "
+                        f"phase=listing location={location!r} status=failed "
+                        f"pages={listing_diagnostics.get('pages', 0)} "
+                        f"urls={listing_diagnostics.get('urls', 0)} "
+                        f"elapsed_seconds={elapsed:.2f} "
+                        f"error_type={type(exc).__name__}"
+                    )
+                    raise
+                elapsed = time.perf_counter() - listing_started
+                return urls, listing_diagnostics, facet_records, elapsed
+
+            results_by_location = {}
+            first_error = None
+            with ThreadPoolExecutor(
+                max_workers=min(_LISTING_FACET_WORKERS, len(locations))
+            ) as executor:
+                futures = {
+                    location: executor.submit(fetch_location, location)
+                    for location in locations
+                }
+                for location in locations:
+                    try:
+                        results_by_location[location] = futures[
+                            location
+                        ].result()
+                    except Exception as exc:
+                        if first_error is None:
+                            first_error = exc
+
+            if first_error is not None:
+                raise first_error
+
+            for location in locations:
+                urls, listing_diagnostics, facet_records, elapsed = (
+                    results_by_location[location]
+                )
+                listing_pages += listing_diagnostics.get("pages", 0)
+                unique_added = sum(
+                    url not in all_listing_urls
+                    for url in urls
+                )
+                overlap = len(urls) - unique_added
+                all_listing_urls.update(urls)
+                self._emit_diagnostic(
+                    f"[SUCCESSFACTORS] company={company.id} "
+                    f"phase=listing location={location!r} "
+                    f"pages={listing_diagnostics.get('pages', 0)} "
+                    f"urls={listing_diagnostics.get('urls', len(urls))} "
+                    f"unique_added={unique_added} overlap={overlap} "
+                    f"elapsed_seconds={elapsed:.2f}"
+                )
+                listing_records.update(facet_records)
+                for url in urls:
                     matched_locations.setdefault(url, []).append(location)
+            listing_elapsed = time.perf_counter() - listing_started
             job_urls = list(matched_locations)
         else:
-            job_urls = self._fetch_raw(company)
+            listing_diagnostics = {}
+            listing_started = time.perf_counter()
+            try:
+                job_urls = self._fetch_raw(
+                    company,
+                    diagnostics=listing_diagnostics,
+                    listing_records=listing_records,
+                )
+            except Exception as exc:
+                listing_elapsed = time.perf_counter() - listing_started
+                listing_pages = listing_diagnostics.get("pages", 0)
+                self._emit_diagnostic(
+                    f"[SUCCESSFACTORS] company={company.id} "
+                    "phase=listing location=all status=failed "
+                    f"pages={listing_pages} "
+                    f"urls={listing_diagnostics.get('urls', 0)} "
+                    f"elapsed_seconds={listing_elapsed:.2f} "
+                    f"error_type={type(exc).__name__}"
+                )
+                raise
+            listing_elapsed = time.perf_counter() - listing_started
+            listing_pages = listing_diagnostics.get("pages", 0)
+            self._emit_diagnostic(
+                f"[SUCCESSFACTORS] company={company.id} "
+                "phase=listing location=all "
+                f"pages={listing_diagnostics.get('pages', 0)} "
+                f"urls={listing_diagnostics.get('urls', len(job_urls))} "
+                f"unique_added={len(job_urls)} overlap=0 "
+                f"elapsed_seconds={listing_elapsed:.2f}"
+            )
 
         if not job_urls:
+            self._emit_diagnostic(
+                f"[SUCCESSFACTORS] company={company.id} "
+                f"phase=listing_summary facets={facet_count} "
+                f"pages={listing_pages} "
+                f"unique_urls=0 elapsed_seconds={listing_elapsed:.2f}"
+            )
             return []
 
-        jobs_by_url: dict[
-            str,
-            Job,
-        ] = {}
+        jobs_by_url: dict[str, Job] = {}
+        for url in job_urls:
+            record = listing_records.get(url)
+            if record is None:
+                continue
+            title, location = record
+            job = Job(
+                id=self._extract_job_code("", url),
+                title=title,
+                company=company.name,
+                location=location,
+                url=url,
+            )
+            jobs_by_url[url] = self._merge_facet_locations(
+                job,
+                url,
+                matched_locations,
+            )
 
-        with ThreadPoolExecutor(
-            max_workers=_DETAIL_WORKERS
-        ) as executor:
+        listing_job_count = len(jobs_by_url)
 
-            future_urls = {
-                executor.submit(
-                    self._fetch_job_detail,
-                    company,
-                    url,
-                ): url
-                for url in job_urls
-            }
+        detail_urls = [
+            url
+            for url in job_urls
+            if url not in jobs_by_url
+        ]
+        detail_started = time.perf_counter()
+        detail_outcomes = {
+            "parsed": 0,
+            "request_failure": 0,
+            "missing_title": 0,
+            "unexpected_error": 0,
+        }
 
-            for future in as_completed(
-                future_urls
-            ):
-                url = future_urls[
-                    future
-                ]
+        if detail_urls:
+            with ThreadPoolExecutor(
+                max_workers=_DETAIL_WORKERS
+            ) as executor:
+                future_urls = {
+                    executor.submit(
+                        self._fetch_job_detail,
+                        company,
+                        url,
+                    ): url
+                    for url in detail_urls
+                }
 
-                try:
-                    job = future.result()
+                for future in as_completed(future_urls):
+                    url = future_urls[future]
+                    try:
+                        job, outcome = future.result()
+                    except Exception:
+                        detail_outcomes["unexpected_error"] += 1
+                        continue
 
-                except Exception:
-                    continue
-
-                if job is not None:
-                    if url in matched_locations:
-                        locations = (
-                            [job.location]
-                            if job.location != "Unknown"
-                            else []
+                    detail_outcomes[outcome] += 1
+                    if job is not None:
+                        jobs_by_url[url] = self._merge_facet_locations(
+                            job,
+                            url,
+                            matched_locations,
                         )
-                        locations.extend(
-                            location
-                            for location in matched_locations[url]
-                            if location.lower() not in job.location.lower()
-                        )
-                        job = job.model_copy(
-                            update={"location": ", ".join(locations)}
-                        )
-                    jobs_by_url[url] = job
+
+        self._emit_diagnostic(
+            f"[SUCCESSFACTORS] company={company.id} phase=details "
+            f"workers={_DETAIL_WORKERS} submitted_urls={len(detail_urls)} "
+            f"parsed={detail_outcomes['parsed']} "
+            f"request_failures={detail_outcomes['request_failure']} "
+            f"missing_title={detail_outcomes['missing_title']} "
+            f"unexpected_errors={detail_outcomes['unexpected_error']} "
+            f"listing_records={listing_job_count} "
+            f"elapsed_seconds={time.perf_counter() - detail_started:.2f}"
+        )
+        self._emit_diagnostic(
+            f"[SUCCESSFACTORS] company={company.id} phase=listing_summary "
+            f"facets={facet_count} pages={listing_pages} "
+            f"unique_urls={len(job_urls)} elapsed_seconds={listing_elapsed:.2f}"
+        )
 
         # Preserve listing order despite concurrent
         # completion.

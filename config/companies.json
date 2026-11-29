@@ -1402,6 +1402,9 @@
           "pagination_mode": "query",
           "pagination_param": "startrow",
           "search_location_param": "optionsFacetsDD_city",
+          "listing_row_selector": "#searchresults tr.data-row",
+          "job_title_selector": "td.colTitle a[href*=\"/job/\"]",
+          "job_location_selector": "td.colLocation",
           "search_locations": [
             "Mumbai",
             "Bengaluru",

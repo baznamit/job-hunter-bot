@@ -1,4 +1,7 @@
 from unittest.mock import patch
+from threading import Barrier
+
+import requests
 
 from models.company import (
     Company,
@@ -264,7 +267,10 @@ def test_location_query_keeps_secondary_city_jobs(mock_fetch_html):
 
 
 @patch.object(SuccessFactorsAdapter, "_fetch_html")
-def test_location_queries_deduplicate_and_preserve_matched_cities(mock_fetch_html):
+def test_location_queries_deduplicate_and_preserve_matched_cities(
+    mock_fetch_html,
+    capsys,
+):
     adapter = SuccessFactorsAdapter()
     company = _company(
         ProviderType.SUCCESSFACTORS,
@@ -289,11 +295,160 @@ def test_location_queries_deduplicate_and_preserve_matched_cities(mock_fetch_htm
     assert jobs[0].title == "Senior Software Engineer"
     assert jobs[0].location == "Pune, Mumbai, Bangalore"
     assert JobFilter().should_include(jobs[0])
+    diagnostics = capsys.readouterr().out
+    assert (
+        "phase=listing location='Mumbai' pages=1 urls=1 "
+        "unique_added=1 overlap=0"
+    ) in diagnostics
+    assert (
+        "phase=listing location='Bangalore' pages=1 urls=1 "
+        "unique_added=0 overlap=1"
+    ) in diagnostics
+    assert (
+        "phase=details workers=8 submitted_urls=1 parsed=1 "
+        "request_failures=0 missing_title=0 unexpected_errors=0"
+    ) in diagnostics
+    assert (
+        "phase=listing_summary facets=2 pages=2 unique_urls=1"
+    ) in diagnostics
     assert [call.args[0] for call in mock_fetch_html.call_args_list] == [
         "https://careers.capgemini.com/search/?location=Mumbai",
         "https://careers.capgemini.com/search/?location=Bangalore",
         "https://careers.capgemini.com/job/Pune-Senior-Software-Engineer/1/",
     ]
+
+
+@patch.object(SuccessFactorsAdapter, "_fetch_html")
+def test_ey_listing_rows_skip_detail_fetch_and_fetch_facets_in_parallel(
+    mock_fetch_html,
+    capsys,
+):
+    adapter = SuccessFactorsAdapter()
+    company = _company(
+        ProviderType.SUCCESSFACTORS,
+        base_url="https://careers.ey.com",
+        listing_path="/ey/search/",
+        page_size=25,
+        pagination_mode="query",
+        pagination_param="startrow",
+        search_location_param="optionsFacetsDD_city",
+        search_locations=["Mumbai", "Bangalore"],
+        listing_row_selector="#searchresults tr.data-row",
+        job_title_selector='td.colTitle a[href*="/job/"]',
+        job_location_selector="td.colLocation",
+    )
+    barrier = Barrier(2)
+    listing = (
+        '<table id="searchresults"><tr class="data-row">'
+        '<td class="colTitle"><a href="/ey/job/Pune-Software-Engineer/123/">'
+        "Senior Software Engineer</a></td>"
+        '<td class="colLocation">Pune, MH, IN, 411014 +2 more…</td>'
+        "</tr></table>"
+    )
+
+    def fetch_listing(url, _company):
+        assert "/search/" in url
+        barrier.wait(timeout=2)
+        return listing
+
+    mock_fetch_html.side_effect = fetch_listing
+
+    jobs = adapter.fetch_jobs(company)
+
+    assert len(jobs) == 1
+    assert jobs[0].id == "123"
+    assert jobs[0].title == "Senior Software Engineer"
+    assert jobs[0].location == "Pune, Mumbai, Bangalore"
+    assert mock_fetch_html.call_count == 2
+    diagnostics = capsys.readouterr().out
+    assert "phase=details workers=8 submitted_urls=0 parsed=0" in diagnostics
+    assert "listing_records=1" in diagnostics
+    assert "phase=listing_summary facets=2 pages=2 unique_urls=1" in diagnostics
+
+
+@patch.object(SuccessFactorsAdapter, "_fetch_html")
+def test_incomplete_listing_row_falls_back_to_detail_page(
+    mock_fetch_html,
+):
+    adapter = SuccessFactorsAdapter()
+    company = _company(
+        ProviderType.SUCCESSFACTORS,
+        base_url="https://careers.ey.com",
+        listing_path="/ey/search/",
+        page_size=25,
+        search_location_param="city",
+        search_locations=["Mumbai"],
+        listing_row_selector="tr.data-row",
+        job_title_selector='td.colTitle a[href*="/job/"]',
+        job_location_selector="td.colLocation",
+    )
+    mock_fetch_html.side_effect = [
+        '<table><tr class="data-row"><td class="colTitle">'
+        '<a href="/ey/job/Mumbai-Engineer/456/">Software Engineer</a>'
+        '</td><td class="colLocation"></td></tr></table>',
+        "<html><title>Software Engineer Job Details | EY</title>"
+        "<body>Location: Mumbai</body></html>",
+    ]
+
+    jobs = adapter.fetch_jobs(company)
+
+    assert len(jobs) == 1
+    assert jobs[0].id == "456"
+    assert jobs[0].title == "Software Engineer"
+    assert jobs[0].location == "Mumbai"
+    assert mock_fetch_html.call_count == 2
+
+
+def test_fetch_html_reuses_session_on_the_current_thread():
+    from unittest.mock import Mock
+
+    adapter = SuccessFactorsAdapter()
+    company = _company(ProviderType.SUCCESSFACTORS)
+    response = Mock(
+        status_code=200,
+        url="https://example.com/job/1/",
+        headers={},
+        text="page",
+    )
+    session = Mock()
+    session.get.return_value = response
+
+    with patch(
+        "src.providers.successfactors.requests.Session",
+        return_value=session,
+    ) as session_factory:
+        assert adapter._fetch_html("https://example.com/job/1/", company) == "page"
+        assert adapter._fetch_html("https://example.com/job/2/", company) == "page"
+
+    session_factory.assert_called_once_with()
+    assert session.get.call_count == 2
+    session.headers.update.assert_called_once_with(adapter._headers())
+
+
+@patch.object(SuccessFactorsAdapter, "_fetch_html")
+def test_detail_diagnostics_count_request_failures(
+    mock_fetch_html,
+    capsys,
+):
+    adapter = SuccessFactorsAdapter()
+    company = _company(
+        ProviderType.SUCCESSFACTORS,
+        base_url="https://careers.example.com",
+        listing_path="/search/",
+        page_size=25,
+    )
+    mock_fetch_html.side_effect = [
+        '<a href="/job/Mumbai-Engineer/1/">Job</a>',
+        requests.Timeout("detail timed out"),
+    ]
+
+    assert adapter.fetch_jobs(company) == []
+
+    diagnostics = capsys.readouterr().out
+    assert (
+        "phase=details workers=8 submitted_urls=1 parsed=0 "
+        "request_failures=1 missing_title=0 unexpected_errors=0"
+    ) in diagnostics
 
 
 def test_extract_location_falls_back_to_nomura_url():
