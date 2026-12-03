@@ -17,6 +17,7 @@ on:
           - enterprise-batch
           - workday-health
           - workday-rate-limit-sample
+          - ust-ripplehire-replay
           - legacy
 
 permissions:
@@ -77,6 +78,9 @@ jobs:
               ;;
             workday-rate-limit-sample)
               python -u -m research.company_probe --workday-rate-limit-sample
+              ;;
+            ust-ripplehire-replay)
+              python -u -m research.ust_ripplehire_actions_probe
               ;;
             legacy)
               python -u -m research.company_probe
