@@ -1747,6 +1747,29 @@
       "notes": "Official Mphasis India careers feed uses RippleHire. Live landing redirect, token discovery, pagination and job parsing verified on 2026-11-28; 291 unique jobs were fetched and 14 matched the bot's current filters."
     },
     {
+      "id": "ust",
+      "name": "UST",
+      "category": "Consulting",
+      "priority": 2,
+      "enabled": true,
+      "career_page": "https://www.ust.com/en/careers",
+      "provider": {
+        "type": "ripplehire",
+        "status": "verified",
+        "config": {
+          "base_url": "https://usource.ripplehire.com/candidate",
+          "landing_url": "https://usource.ripplehire.com/ripplehire/careers",
+          "source": "CAREERSITE",
+          "page_size": 100,
+          "max_pages": 100
+        }
+      },
+      "locations": [],
+      "roles": [],
+      "supports_remote": false,
+      "notes": "Official careers feed uses RippleHire with a dynamic public token. Live bot-environment probe fetched 1,328 unique jobs. The visible UST job-search UI showed 1,320 results; its first 20 IDs were present in the feed but the UI request/order has not been reconciled."
+    },
+    {
       "id": "thirdbridge",
       "name": "Third Bridge Group",
       "category": "Product",
