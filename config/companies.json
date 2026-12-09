@@ -260,6 +260,25 @@
       "notes": "Uses SmartRecruiters ATS (companyIdentifier=Canva)."
     },
     {
+      "id": "sutherland",
+      "name": "Sutherland",
+      "category": "Consulting",
+      "priority": 3,
+      "enabled": true,
+      "career_page": "https://careers.smartrecruiters.com/Sutherland",
+      "provider": {
+        "type": "smartrecruiters",
+        "status": "tested",
+        "config": {
+          "company_identifier": "Sutherland"
+        }
+      },
+      "locations": [],
+      "roles": [],
+      "supports_remote": false,
+      "notes": "Uses Sutherland's official SmartRecruiters board. Mumbai Java Developer matched the current role and location filters in the live probe on 2026-12-09."
+    },
+    {
       "id": "coinbase",
       "name": "Coinbase",
       "category": "FinTech",

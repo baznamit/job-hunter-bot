@@ -13,6 +13,7 @@ from models.company import (
     ProviderStatus,
     ProviderType,
 )
+from src.filters import JobFilter
 from src.providers.greenhouse import GreenhouseAdapter
 from src.providers.lever import LeverAdapter
 from src.providers.ashby import AshbyAdapter
@@ -783,6 +784,38 @@ def test_smartrecruiters_unknown_location():
     )[0]
 
     assert job.location == "Unknown"
+
+
+def test_smartrecruiters_mumbai_java_role_matches_current_filters():
+    company = _company(
+        ProviderType.SMARTRECRUITERS,
+        company_identifier="Sutherland",
+    )
+    raw = {
+        "content": [
+            {
+                "id": "744000165750649",
+                "name": "Java Developer",
+                "location": {
+                    "city": "Mumbai",
+                    "region": "MH",
+                    "country": "in",
+                    "fullLocation": "Mumbai, MH, India",
+                },
+            }
+        ]
+    }
+
+    job = SmartRecruitersAdapter().parse(raw, company)[0]
+
+    assert job.company == "Test Co"
+    assert job.location == "Mumbai, MH, in"
+    assert str(job.url) == (
+        "https://jobs.smartrecruiters.com/"
+        "Sutherland/744000165750649"
+    )
+    assert JobFilter().should_include(job)
+
 
 def test_oracle_parses_job():
     company = _company(

@@ -58,6 +58,25 @@ def test_freshworks_uses_smartrecruiters(
     )
 
 
+def test_sutherland_uses_tested_smartrecruiters_configuration(
+    registry,
+):
+    company = next(
+        company
+        for company in registry.companies
+        if company.id == "sutherland"
+    )
+
+    assert company.enabled
+    assert company.name == "Sutherland"
+    assert company.provider.type == ProviderType.SMARTRECRUITERS
+    assert company.provider.status == ProviderStatus.TESTED
+    assert company.provider.config.company_identifier == "Sutherland"
+    assert str(company.career_page) == (
+        "https://careers.smartrecruiters.com/Sutherland"
+    )
+
+
 def test_capgemini_uses_official_location_facets(registry):
     company = next(
         company
