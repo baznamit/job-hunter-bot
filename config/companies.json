@@ -1587,13 +1587,13 @@
             "Bengaluru",
             "Bangalore"
           ],
-          "max_pages": 40
+          "max_pages": 50
         }
       },
       "locations": [],
       "roles": [],
       "supports_remote": false,
-      "notes": "Public SuccessFactors RMK JSON API verified on 2026-10-14. Pagination uses zero-based pageNumber and returns 10 jobs per page. Geographic optimization and canonical job URL mapping require validation before enabling."
+      "notes": "Public SuccessFactors RMK JSON API verified on 2026-10-14. Pagination uses zero-based pageNumber and returns 10 jobs per page. The 50-page cap covers the currently observed 409-result Bangalore query."
     },
     {
       "id": "ibm",
