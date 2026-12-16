@@ -29,6 +29,7 @@ from models.company import ProviderType
 from research.discovery import discover_provider
 from research.loader import load_registry
 from research.validator import validate_candidate
+from src.career_focus import select_jobs
 from src.description_diagnostics import (
     DescriptionPromotionReport,
     classify_workday_candidate_title,
@@ -338,6 +339,7 @@ def _sort_notification_jobs(
     return sorted(
         jobs,
         key=lambda job: (
+            job.focus_rank,
             _notification_location_rank(
                 job,
                 settings,
@@ -412,10 +414,21 @@ def _job_lines(job: Job, *, compact: bool = False) -> list[str]:
         title = _compact_text(title, 180)
         location = _compact_text(location, 120)
 
+    details = []
+    minimum_years = getattr(job, "minimum_years", None)
+    if minimum_years is not None:
+        details.append(f"Experience: {minimum_years:g}+ years required")
+    elif getattr(job, "focus_rank", 2) < 2:
+        details.append("Experience: unverified")
+    tech_tags = getattr(job, "tech_tags", ())
+    if tech_tags:
+        details.append("Tech: " + " · ".join(tech_tags[:7]))
+
     return [
         f"{company}",
         f"💼 {title}",
         f"📍 {location}",
+        *details,
         str(job.url),
         "",
     ]
@@ -790,6 +803,13 @@ def _recover_and_retry_fetch(
 
 def _process_jobs_for_company(jobs, job_filter) -> tuple[list[Job], int, int]:
     """Filter and promote jobs, returning matching jobs and counts."""
+    if job_filter.career_focus is True:
+        matching, direct, promoted, report = select_jobs(jobs, job_filter)
+        if jobs:
+            print(f"  [CAREER FOCUS] {jobs[0].company}: requests={report.detail_requests} "
+                  f"cache_hits={report.cache_hits} outcomes={dict(report.outcomes)}")
+        return matching, direct, promoted
+
     description_report = (
         DescriptionPromotionReport()
         if jobs and jobs[0].company == "Salesforce"
@@ -1446,7 +1466,7 @@ def main() -> None:
 
     registry = load_registry()
 
-    job_filter = JobFilter()
+    job_filter = JobFilter(career_focus=True)
 
     store = SeenStore(
         _SEEN_FILE

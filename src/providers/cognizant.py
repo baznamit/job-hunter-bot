@@ -185,6 +185,7 @@ class CognizantAdapter(ProviderAdapter):
             url=url,
             posted_at=posted_at,
             department=department,
+            description=item.get("description") or None,
         )
 
     def _parse_date(

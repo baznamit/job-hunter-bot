@@ -130,7 +130,8 @@ class JobFilter:
         "firmware",
     )
 
-    def __init__(self) -> None:
+    def __init__(self, *, career_focus: bool = False) -> None:
+        self.career_focus = career_focus
 
         keyword_config = json.loads(
             (_CONFIG_DIR / "keywords.json").read_text(encoding="utf-8")

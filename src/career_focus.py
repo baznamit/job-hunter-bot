@@ -1,0 +1,202 @@
+"""Company-independent alert selection and technology evidence."""
+
+from collections import Counter
+from dataclasses import dataclass, field
+import json
+import re
+from urllib.parse import urlsplit
+from typing import TYPE_CHECKING
+
+import requests
+
+from models import Job
+from src.description_diagnostics import _strip_html
+
+if TYPE_CHECKING:
+    from src.filters import JobFilter
+
+TECH = {
+    "Java": r"java",
+    "Spring Boot": r"spring[ -]?boot",
+    "Angular": r"angular(?:js)?",
+    "React": r"react(?:[. ]?js)?(?!\s+to\b)",
+    "Python": r"python",
+    "Django": r"django",
+    "FastAPI": r"fastapi",
+    "Flask": r"flask",
+    "TypeScript": r"typescript",
+    "AWS": r"aws|amazon web services",
+    "Azure": r"azure",
+    "GCP": r"gcp|google cloud(?: platform)?",
+    "Kubernetes": r"kubernetes",
+    "Terraform": r"terraform",
+    ".NET": r"\.net",
+    "C#": r"c\#",
+}
+TECH_PATTERNS = {
+    name: re.compile(r"(?<![\w#])(?:" + pattern + r")(?![\w#])", re.I)
+    for name, pattern in TECH.items()
+}
+FRONTEND = {"Angular", "React"}
+CLOUD = {"AWS", "Azure", "GCP", "Kubernetes", "Terraform"}
+FULL_STACK = re.compile(r"\bfull[\s-]*stack\b", re.I)
+ROLE = re.compile(
+    r"\b(?:engineer(?:ing)?|developer|development|sde|full[ -]*stack|"
+    r"devops|sre|computer scientist|programmer)\b", re.I
+)
+CLOUD_ROLE = re.compile(r"\b(?:cloud|platform|devops|sre|site reliability)\b", re.I)
+YEARS = re.compile(
+    r"(?<![\w.])(?P<minimum>\d{1,2}(?:\.\d+)?)\s*"
+    r"(?:\+|(?:[-–—]|\bto\b)\s*\d{1,2}(?:\.\d+)?)?\s*"
+    r"years?\s*(?:\(s\))?|(?<![\w.])(?P<short>\d{1,2})\+?\s*yrs?\b",
+    re.I,
+)
+OPTIONAL = re.compile(r"\b(?:preferred|nice to have|desirable|bonus|good to have)\b", re.I)
+REQUIRED = re.compile(r"\b(?:required|requirements|must have|mandatory|minimum|basic qualifications)\b", re.I)
+EXPERIENCE = re.compile(
+    r"\b(?:experience|minimum|hands-on|applied|relevant|professional|required)\b",
+    re.I,
+)
+WORKDAY = re.compile(r"(?P<tenant>[\w-]+)\.wd\d+\.myworkdayjobs\.com")
+DETAIL_LIMIT = 5
+DETAIL_TIMEOUT = (2, 3)
+MAX_BYTES = 250_000
+
+
+@dataclass
+class FocusReport:
+    detail_requests: int = 0
+    cache_hits: int = 0
+    outcomes: Counter = field(default_factory=Counter)
+
+
+def _plain(text: str) -> str:
+    # Preserve requirements and preferred-skills sections for experience parsing.
+    lines = re.split(r"\n|</(?:p|li|div|h[1-6])>|<br\s*/?>", text[:MAX_BYTES], flags=re.I)
+    return "\n".join(filter(None, map(_strip_html, lines)))
+
+
+def minimum_required_years(title: str, description: str) -> float | None:
+    values = [float(m["minimum"] or m["short"]) for m in YEARS.finditer(title)]
+    optional_section = False
+    for line in re.split(r"\n|;|(?<=[.!?])\s+", description):
+        if REQUIRED.search(line) and not OPTIONAL.search(line):
+            optional_section = False
+        elif OPTIONAL.search(line) and not YEARS.search(line):
+            optional_section = True
+        if optional_section or OPTIONAL.search(line):
+            continue
+        if re.search(r"\byears?\s+(?:of\s+)?(?:full[ -]time\s+)?education\b", line, re.I):
+            continue
+        if not EXPERIENCE.search(line):
+            continue
+        # Degree or experience is an alternative route.
+        if re.search(r"\b(?:degree|bachelor|master)\b.{0,100}\bor\b", line, re.I):
+            continue
+        values.extend(float(m["minimum"] or m["short"]) for m in YEARS.finditer(line))
+    return max(values, default=None)
+
+
+def _tags(text: str) -> list[str]:
+    return [name for name, pattern in TECH_PATTERNS.items() if pattern.search(text)]
+
+
+def assess(job: Job, description: str | None) -> tuple[Job | None, str]:
+    title_tags = set(_tags(job.title))
+    text = _plain(description) if description else ""
+    tags = _tags(job.title + "\n" + text)
+    found = set(tags)
+    explicit_java = "Java" in title_tags and FULL_STACK.search(job.title)
+    java_full_stack = explicit_java or (
+        "Java" in found and (FRONTEND & found or FULL_STACK.search(text))
+    )
+    if java_full_stack:
+        rank = 0
+    elif (
+        "Python" in found or "React" in found
+        or (CLOUD & found and CLOUD_ROLE.search(job.title))
+    ):
+        rank = 1
+    else:
+        return None, "stack_unconfirmed"
+
+    years = minimum_required_years(job.title, text)
+    if years is not None and years > 5:
+        return None, "over_5"
+    return job.model_copy(update={
+        "tech_tags": tags, "minimum_years": years, "focus_rank": rank,
+    }), "included" if years is not None else "experience_unverified"
+
+
+def _fetch_description(job: Job) -> str | None:
+    url = urlsplit(str(job.url))
+    workday = WORKDAY.fullmatch(url.hostname or "")
+    path = re.fullmatch(r"/(?:[a-z]{2}-[A-Z]{2}/)?([^/]+)(/job/.+)", url.path)
+    if workday and path:
+        target = f"https://{url.hostname}/wday/cxs/{workday['tenant']}/{path[1]}{path[2]}"
+    else:
+        target = str(job.url)
+    try:
+        with requests.get(target, timeout=DETAIL_TIMEOUT, stream=True) as response:
+            response.raise_for_status()
+            data = bytearray()
+            for chunk in response.iter_content(chunk_size=16_384):
+                data.extend(chunk[:MAX_BYTES - len(data)])
+                if len(data) >= MAX_BYTES:
+                    break
+            body = bytes(data)
+            if workday and path:
+                info = json.loads(body).get("jobPostingInfo", {})
+                return info.get("jobDescription") if info.get("canApply") is not False else None
+            # Use the posting description when the page exposes a JobPosting record.
+            for script in re.findall(
+                rb'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+                body, re.I | re.S,
+            ):
+                try:
+                    record = json.loads(script)
+                except ValueError:
+                    continue
+                nodes = record if isinstance(record, list) else [record]
+                for node in nodes:
+                    if isinstance(node, dict) and node.get("@type") == "JobPosting":
+                        return node.get("description")
+            return None
+    except (requests.RequestException, OSError, ValueError):
+        return None
+
+
+def select_jobs(jobs: list[Job], job_filter: "JobFilter") -> tuple[list[Job], int, int, FocusReport]:
+    report = FocusReport()
+    candidates = [
+        job for job in jobs
+        if ROLE.search(job.title)
+        and job_filter._location_match(job.location)
+        and job_filter._exclude_keyword_match(job.title)
+        and job_filter._seniority_match(job.title)
+    ]
+    candidates.sort(key=lambda job: (
+        not ("Java" in _tags(job.title) and FULL_STACK.search(job.title)),
+        not bool(_tags(job.title)),
+    ))
+    cache: dict[str, str | None] = {}
+    matching = []
+    direct = 0
+    for job in candidates:
+        key = str(job.url)
+        description = job.description
+        if not description:
+            if key in cache:
+                report.cache_hits += 1
+                description = cache[key]
+            elif report.detail_requests < DETAIL_LIMIT:
+                report.detail_requests += 1
+                description = cache[key] = _fetch_description(job)
+        if not description:
+            report.outcomes["description_unavailable"] += 1
+        enriched, reason = assess(job, description)
+        report.outcomes[reason] += 1
+        if enriched is not None:
+            matching.append(enriched)
+            direct += job_filter.should_include(job)
+    return matching, direct, len(matching) - direct, report

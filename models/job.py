@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, HttpUrl
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 
 class Job(BaseModel):
@@ -20,3 +20,7 @@ class Job(BaseModel):
     department: str | None = None
     employment_type: str | None = None
     remote: bool = False
+    description: str | None = Field(default=None, exclude=True, repr=False)
+    tech_tags: list[str] = Field(default_factory=list)
+    minimum_years: float | None = None
+    focus_rank: int = 2
