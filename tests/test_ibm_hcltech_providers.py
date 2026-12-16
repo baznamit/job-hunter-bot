@@ -52,6 +52,24 @@ def _hcl_response(records, total):
     return response
 
 
+def _registry_hcltech():
+    registry_path = (
+        Path(__file__).resolve().parent.parent
+        / "config"
+        / "companies.json"
+    )
+    registry = json.loads(
+        registry_path.read_text(encoding="utf-8")
+    )
+    return Company.model_validate(
+        next(
+            item
+            for item in registry["companies"]
+            if item["id"] == "hcltech"
+        )
+    )
+
+
 def _ibm_response(records, total):
     response = Mock()
     response.status_code = 200
@@ -663,6 +681,42 @@ def test_hcltech_fetches_more_than_300_jobs(mock_session):
 
     assert len(jobs) == 316
     assert session.post.call_count == 32
+
+
+@patch("src.providers.hcltech.requests.Session")
+def test_hcltech_fetches_inventory_beyond_previous_40_page_cap(
+    mock_session,
+):
+    responses = []
+
+    for page in range(41):
+        page_size = 9 if page == 40 else 10
+        records = [
+            {
+                "response": {
+                    "id": str(page * 10 + index),
+                    "unifiedStandardTitle": "Engineer",
+                    "unifiedUrlTitle": "Engineer",
+                }
+            }
+            for index in range(page_size)
+        ]
+        responses.append(_hcl_response(records, 409))
+
+    session = Mock()
+    session.post.side_effect = responses
+    mock_session.return_value.__enter__.return_value = session
+
+    test_company = _registry_hcltech()
+    test_company.provider.config.search_terms = ["Bangalore"]
+    assert test_company.provider.config.max_pages >= 41
+
+    jobs = HCLTechAdapter().fetch_jobs(test_company)
+
+    assert len(jobs) == 409
+    assert session.post.call_count == 41
+    last_payload = session.post.call_args_list[-1].kwargs["json"]
+    assert last_payload["pageNumber"] == 40
 
 
 @patch("src.providers.hcltech.requests.Session")
