@@ -1879,6 +1879,27 @@
       "roles": [],
       "supports_remote": false,
       "notes": "Official careers page links to this Workday board. Live Workday API validation and first-page parsing were verified on 2026-11-28; central filters select matching roles and locations."
+    },
+    {
+      "id": "ingrammicro",
+      "name": "Ingram Micro",
+      "category": "Product",
+      "priority": 2,
+      "enabled": true,
+      "career_page": "https://careers.ingrammicro.com/en/jobs/",
+      "provider": {
+        "type": "workday",
+        "status": "tested",
+        "config": {
+          "tenant": "ingrammicro",
+          "cluster": "wd5",
+          "board": "IngramMicro"
+        }
+      },
+      "locations": [],
+      "roles": [],
+      "supports_remote": true,
+      "notes": "Official careers Apply links to this Workday board. The Workday adapter fetched 394 unique postings across 20 pages. A live comparison found all 388 careers-UI IDs in Workday plus six additional Workday postings with live detail records."
     }
   ]
 }
