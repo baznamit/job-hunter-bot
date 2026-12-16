@@ -33,6 +33,22 @@ def test_includes_software_engineer(f):
     assert f.should_include(_job("Software Engineer", "Bengaluru"))
 
 
+@pytest.mark.parametrize(
+    ("title", "location", "reason"),
+    [
+        ("Software Development Engineer", "Bengaluru - GS, India", None),
+        ("Specialist, Software Development Engineering", "Mumbai, India", None),
+        ("Lead Software Development Engineer", "Mumbai, India", RejectionReason.SENIORITY),
+        ("Software Development Engineer in Test", "Mumbai, India", RejectionReason.EXCLUDED_KEYWORD),
+        ("Software Development Engineer", "Pune, India", RejectionReason.LOCATION),
+    ],
+)
+def test_software_development_engineer_filter(f, title, location, reason):
+    result = f.evaluate(_job(title, location))
+    assert result.included == (reason is None)
+    assert result.reason == reason
+
+
 def test_excludes_no_keyword_match(f):
     assert not f.should_include(_job("Product Designer", "Bangalore"))
 
