@@ -1900,6 +1900,27 @@
       "roles": [],
       "supports_remote": true,
       "notes": "Official careers Apply links to this Workday board. The Workday adapter fetched 394 unique postings across 20 pages. A live comparison found all 388 careers-UI IDs in Workday plus six additional Workday postings with live detail records."
+    },
+    {
+      "id": "fiserv",
+      "name": "Fiserv",
+      "category": "Product",
+      "priority": 2,
+      "enabled": true,
+      "career_page": "https://fiserv.wd5.myworkdayjobs.com/en-US/EXT",
+      "provider": {
+        "type": "workday",
+        "status": "tested",
+        "config": {
+          "tenant": "fiserv",
+          "cluster": "wd5",
+          "board": "EXT"
+        }
+      },
+      "locations": [],
+      "roles": [],
+      "supports_remote": false,
+      "notes": "Public Workday EXT board. India postings include Mumbai, Bengaluru, Pune and Thane. Uses central role and location filters."
     }
   ]
 }
