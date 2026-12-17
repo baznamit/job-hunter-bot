@@ -35,6 +35,18 @@ def test_postman_uses_verified_workday_configuration(
     assert company.provider.config.board == "careers"
 
 
+def test_nasdaq_uses_verified_greenhouse_configuration(registry):
+    company = next(
+        company
+        for company in registry.companies
+        if company.id == "nasdaq"
+    )
+
+    assert company.provider.type == ProviderType.GREENHOUSE
+    assert company.provider.status == ProviderStatus.VERIFIED
+    assert company.provider.config.board == "nasdaq"
+
+
 def test_freshworks_uses_smartrecruiters(
     registry,
 ):

@@ -806,18 +806,16 @@
       "enabled": true,
       "career_page": "https://www.nasdaq.com/about/careers",
       "provider": {
-        "type": "workday",
+        "type": "greenhouse",
         "status": "verified",
         "config": {
-          "tenant": "nasdaq",
-          "board": "Global_External_Site",
-          "cluster": "wd1"
+          "board": "nasdaq"
         }
       },
       "locations": [],
       "roles": [],
       "supports_remote": false,
-      "notes": "Workday external board. Live CXS API, pagination and public job URLs verified from GitHub Actions."
+      "notes": "Official careers page now uses Greenhouse. Public board API and job URLs verified locally on 2026-12-18."
     },
     {
       "id": "ssctech",
