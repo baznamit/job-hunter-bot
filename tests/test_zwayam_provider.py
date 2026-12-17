@@ -466,17 +466,17 @@ def test_career_focus_uses_structured_evidence_without_http_requests():
     }
 
 
-def test_crisil_registry_entry_is_disabled_and_fully_configured():
+def test_crisil_registry_entry_is_enabled_and_fully_configured():
     registry = load_registry()
     validate_registry(registry)
 
     [entry] = [item for item in registry.companies if item.id == "crisil"]
     config = entry.provider.config
 
-    assert entry.enabled is False
+    assert entry.enabled is True
     assert entry.name == "CRISIL Limited"
     assert entry.provider.type.value == "zwayam"
-    assert entry.provider.status.value == "partial"
+    assert entry.provider.status.value == "verified"
     assert str(entry.career_page) == "https://career.crisil.com/crisil/"
     assert config.base_url == "https://public.zwayam.com"
     assert config.company_identifier == "15438"
