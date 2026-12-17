@@ -5531,6 +5531,103 @@ def run_zwayam_check():
         raise SystemExit(1)
 
 
+def run_zwayam_diagnose():
+    """Temporary read-only diagnostic of which clients Zwayam accepts."""
+    import subprocess
+    import time
+
+    import requests
+
+    api = "https://public.zwayam.com/jobs/search"
+    control = (
+        "https://public.zwayam.com/data-service/v1/company/"
+        "supportedFileTypeAndSize/15438?portalSource=CAREERSITE"
+    )
+    criteria = (
+        '{"paginationStartNo":0,"selectedCall":"sort","sortCriteria":'
+        '{"name":"modifiedDate","isAscending":false},"anyOfTheseWords":""}'
+    )
+    chrome = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
+    )
+    browser_headers = {
+        "User-Agent": chrome,
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Origin": "https://career.crisil.com",
+        "Referer": "https://career.crisil.com/",
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "cross-site",
+    }
+    files = {
+        "filterCri": (None, criteria),
+        "domain": (None, "career.crisil.com"),
+        "companyId": (None, "MTU0Mzg="),
+    }
+
+    def show(label, started, response=None, error=None):
+        elapsed = time.perf_counter() - started
+        if error is not None:
+            print(f"[ZDIAG] {label}: ERROR {type(error).__name__} after {elapsed:.1f}s")
+            return
+        body = response.text[:120].replace("\n", " ")
+        print(
+            f"[ZDIAG] {label}: status={response.status_code} "
+            f"elapsed={elapsed:.1f}s type={response.headers.get('Content-Type')} "
+            f"server={response.headers.get('Server')} bytes={len(response.content)} "
+            f"body={body!r}"
+        )
+
+    def attempt(label, method, url, **kwargs):
+        started = time.perf_counter()
+        try:
+            response = requests.request(method, url, timeout=(10, 15), **kwargs)
+        except Exception as exc:
+            show(label, started, error=exc)
+            return
+        show(label, started, response)
+
+    attempt("A control GET supportedFileType (default UA)", "GET", control)
+    attempt("B control GET careers shell", "GET", "https://career.crisil.com/crisil/")
+    attempt("C POST bot UA + origin", "POST", api, files=files, headers={
+        "User-Agent": "Mozilla/5.0 (compatible; JobHunterBot/1.0)",
+        "Origin": "https://career.crisil.com",
+        "Referer": "https://career.crisil.com/crisil/",
+    })
+    attempt("D POST default requests UA", "POST", api, files=files)
+    attempt("E POST chrome UA minimal", "POST", api, files=files,
+            headers={"User-Agent": chrome})
+    attempt("F POST full browser headers", "POST", api, files=files,
+            headers=browser_headers)
+
+    for label, extra in (
+        ("G curl default", []),
+        ("H curl browser headers", [
+            arg for key, value in browser_headers.items()
+            for arg in ("-H", f"{key}: {value}")
+        ]),
+    ):
+        started = time.perf_counter()
+        command = [
+            "curl", "-sS", "-o", "/tmp/zdiag.out", "-w", "%{http_code}",
+            "--max-time", "20", "-X", "POST", api,
+            "-F", f"filterCri={criteria}", "-F", "domain=career.crisil.com",
+            "-F", "companyId=MTU0Mzg=", *extra,
+        ]
+        result = subprocess.run(command, capture_output=True, text=True)
+        try:
+            body = open("/tmp/zdiag.out", encoding="utf-8", errors="replace").read(120)
+        except OSError:
+            body = ""
+        print(
+            f"[ZDIAG] {label}: http={result.stdout.strip()} rc={result.returncode} "
+            f"elapsed={time.perf_counter() - started:.1f}s "
+            f"err={result.stderr.strip()[:100]!r} body={body!r}"
+        )
+
+
 def _git_commit_sha():
     try:
         import subprocess
@@ -5595,9 +5692,17 @@ if __name__ == "__main__":
         help="Read-only live check of the Zwayam adapter against CRISIL",
     )
 
+    parser.add_argument(
+        "--zwayam-diagnose",
+        action="store_true",
+        help="Temporary diagnostic of which clients Zwayam accepts",
+    )
+
     args = parser.parse_args()
 
-    if args.zwayam_check:
+    if args.zwayam_diagnose:
+        run_zwayam_diagnose()
+    elif args.zwayam_check:
         run_zwayam_check()
     elif args.workday_rate_limit_sample:
         run_workday_rate_limit_sample()
