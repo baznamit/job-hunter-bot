@@ -930,11 +930,11 @@
       "name": "CRISIL Limited",
       "category": "FinTech",
       "priority": 2,
-      "enabled": false,
+      "enabled": true,
       "career_page": "https://career.crisil.com/crisil/",
       "provider": {
         "type": "zwayam",
-        "status": "partial",
+        "status": "verified",
         "config": {
           "base_url": "https://public.zwayam.com",
           "company_identifier": "15438",
@@ -947,7 +947,7 @@
       "locations": [],
       "roles": [],
       "supports_remote": false,
-      "notes": "Official CRISIL careers portal (corporate page: https://www.crisil.com/en/home/careers.html) powered by Zwayam. Listing API POST /jobs/search verified in a browser on 2026-12-17: 598 jobs, 10 per page, stable numeric ids, canonical /jobview/{slug}?id={id} URLs. Akamai returned 403 to scripted bursts from the research machine, so keep disabled until a clean GitHub Actions run confirms full inventory and acceptable pacing."
+      "notes": "Official CRISIL careers portal (corporate page: https://www.crisil.com/en/home/careers.html) powered by Zwayam. GitHub Actions activation probe verified 598 jobs in 60 paged requests with unique IDs/URLs and 376 India-location matches. Browser-compatible headers and 0.3-second pacing are required to avoid Akamai access stalls."
     },
     {
       "id": "necsws",
