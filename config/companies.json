@@ -928,6 +928,30 @@
       "notes": "Workday external careers board. Live CXS API, pagination and public job URLs verified from GitHub Actions."
     },
     {
+      "id": "crisil",
+      "name": "CRISIL Limited",
+      "category": "FinTech",
+      "priority": 2,
+      "enabled": false,
+      "career_page": "https://career.crisil.com/crisil/",
+      "provider": {
+        "type": "zwayam",
+        "status": "partial",
+        "config": {
+          "base_url": "https://public.zwayam.com",
+          "company_identifier": "15438",
+          "domain": "career.crisil.com",
+          "public_base_url": "https://career.crisil.com/crisil",
+          "page_size": 10,
+          "max_pages": 100
+        }
+      },
+      "locations": [],
+      "roles": [],
+      "supports_remote": false,
+      "notes": "Official CRISIL careers portal (corporate page: https://www.crisil.com/en/home/careers.html) powered by Zwayam. Listing API POST /jobs/search verified in a browser on 2026-12-17: 598 jobs, 10 per page, stable numeric ids, canonical /jobview/{slug}?id={id} URLs. Akamai returned 403 to scripted bursts from the research machine, so keep disabled until a clean GitHub Actions run confirms full inventory and acceptable pacing."
+    },
+    {
       "id": "necsws",
       "name": "NEC Software Solutions India",
       "category": "Product",

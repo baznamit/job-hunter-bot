@@ -25,8 +25,10 @@ from .ibm import IBMAdapter
 from .publicis_sapient import PublicisSapientAdapter
 from .atlassian import AtlassianAdapter
 from .ripplehire import RippleHireAdapter
+from .zwayam import ZwayamAdapter
 
 __all__ = [
+    "ZwayamAdapter",
     "AtlassianAdapter",
     "RippleHireAdapter",
     "ProviderAdapter",

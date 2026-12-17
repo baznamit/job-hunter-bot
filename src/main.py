@@ -72,6 +72,7 @@ from src.providers import (
     TalentBrewAdapter,
     WorkdayAdapter,
     ZohoRecruitAdapter,
+    ZwayamAdapter,
 )
 from src.providers.workday import WorkdayRequestPolicy
 from src.providers.exceptions import (
@@ -129,6 +130,7 @@ _ADAPTERS = {
     ProviderType.IBM: IBMAdapter(),
     ProviderType.PUBLICIS_SAPIENT: PublicisSapientAdapter(),
     ProviderType.RIPPLEHIRE: RippleHireAdapter(),
+    ProviderType.ZWAYAM: ZwayamAdapter(),
 }
 
 
