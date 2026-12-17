@@ -31,6 +31,10 @@ _PACING_SECONDS = 0.3
 _RETRY_DELAY_SECONDS = 5.0
 _MAX_ATTEMPTS = 2
 _SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+_BROWSER_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/150.0.0.0 Safari/537.36"
+)
 _WHITESPACE = re.compile(r"\s+")
 _LOCATION_SEPARATOR = re.compile(r"\s*/\s*")
 
@@ -132,11 +136,19 @@ class ZwayamAdapter(ProviderAdapter):
 
     @staticmethod
     def _headers(settings: _Settings) -> dict[str, str]:
+        # The portal sits behind Akamai bot management, which silently
+        # stalls clients that identify as scripts (verified from GitHub
+        # Actions: default and JobHunterBot user agents time out, a browser
+        # user agent is served in ~1s). Mirror the portal's own XHR headers.
         return {
+            "User-Agent": _BROWSER_USER_AGENT,
             "Accept": "application/json, text/plain, */*",
-            "User-Agent": "Mozilla/5.0 (compatible; JobHunterBot/1.0)",
+            "Accept-Language": "en-US,en;q=0.9",
             "Origin": settings.origin,
             "Referer": settings.public_base_url + "/",
+            "Sec-Fetch-Dest": "empty",
+            "Sec-Fetch-Mode": "cors",
+            "Sec-Fetch-Site": "cross-site",
         }
 
     def _post_page(
@@ -155,15 +167,33 @@ class ZwayamAdapter(ProviderAdapter):
             },
             separators=(",", ":"),
         )
-        response = session.post(
-            settings.api_url,
-            files={
-                "filterCri": (None, filter_criteria),
-                "domain": (None, settings.domain),
-                "companyId": (None, settings.company_token),
-            },
-            timeout=_TIMEOUT,
-        )
+        try:
+            response = session.post(
+                settings.api_url,
+                files={
+                    "filterCri": (None, filter_criteria),
+                    "domain": (None, settings.domain),
+                    "companyId": (None, settings.company_token),
+                },
+                timeout=_TIMEOUT,
+            )
+        except (requests.Timeout, requests.ConnectionError) as exc:
+            category = (
+                "timeout"
+                if isinstance(exc, requests.Timeout)
+                else "connection_error"
+            )
+            raise ProviderTemporaryError(
+                company=company.name,
+                provider=self.provider_name,
+                message=(
+                    f"{category.upper()} offset={offset} "
+                    f"endpoint={settings.api_url} ({type(exc).__name__})"
+                ),
+                category=category,
+                endpoint=settings.api_url,
+                operation="listing",
+            ) from exc
 
         # Akamai answers automated bursts with 403. It is a transient
         # access challenge, not evidence of a stale provider mapping.

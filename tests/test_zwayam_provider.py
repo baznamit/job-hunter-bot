@@ -3,6 +3,7 @@ from datetime import timezone
 from unittest.mock import Mock, patch
 
 import pytest
+import requests
 
 from models.company import Company
 from research.loader import load_registry
@@ -258,6 +259,27 @@ def test_paginates_all_pages_with_paced_multipart_requests():
     headers = session.headers.update.call_args.args[0]
     assert headers["Origin"] == "https://career.crisil.com"
     assert headers["Referer"] == "https://career.crisil.com/crisil/"
+    # Akamai stalls script-like user agents, so the client must look like the
+    # portal's own browser requests (verified live from GitHub Actions).
+    assert headers["User-Agent"].startswith("Mozilla/5.0 (Windows NT")
+    assert "JobHunterBot" not in headers["User-Agent"]
+    assert headers["Sec-Fetch-Mode"] == "cors"
+
+
+@pytest.mark.parametrize(
+    "error, category",
+    [
+        (requests.ReadTimeout("stalled"), "timeout"),
+        (requests.ConnectTimeout("slow"), "timeout"),
+        (requests.ConnectionError("reset"), "connection_error"),
+    ],
+)
+def test_network_stalls_are_temporary_not_stale(error, category):
+    raised, session, _ = fail([error], ProviderTemporaryError)
+
+    assert raised.value.category == category
+    assert not isinstance(raised.value, ProviderNotFoundError)
+    assert session.post.call_count == 1
 
 
 def test_empty_inventory_returns_no_jobs():
