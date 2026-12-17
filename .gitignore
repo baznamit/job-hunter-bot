@@ -13,3 +13,6 @@ build/
 .DS_Store
 data/*.db
 prompts/
+.github/instructions/
+.github/skills/
+.vscode/
