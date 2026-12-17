@@ -332,21 +332,27 @@ def _sort_notification_jobs(
     Presentation ordering:
 
     1. configured location priority
-    2. newest posting first
-    3. deterministic company/title fallback
+    2. career focus
+    3. experience requirement
+    4. newest posting first
+    5. deterministic company/title/URL fallback
     """
 
     return sorted(
         jobs,
         key=lambda job: (
-            job.focus_rank,
             _notification_location_rank(
                 job,
                 settings,
             ),
+            job.focus_rank,
+            job.minimum_years is not None,
+            job.minimum_years or 0,
+            job.posted_at is None,
             -_posted_timestamp(job),
-            job.company.lower(),
-            job.title.lower(),
+            job.company.casefold(),
+            job.title.casefold(),
+            str(job.url).casefold(),
         ),
     )
 
