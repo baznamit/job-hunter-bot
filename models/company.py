@@ -43,6 +43,7 @@ class ProviderType(str, Enum):
     IBM = "ibm"
     PUBLICIS_SAPIENT = "publicis_sapient"
     RIPPLEHIRE = "ripplehire"
+    ZWAYAM = "zwayam"
     CUSTOM = "custom"
 
 

@@ -38,6 +38,7 @@ from src.providers import (
     SuccessFactorsAdapter,
     TalentBrewAdapter,
     WorkdayAdapter,
+    ZwayamAdapter,
 )
 from src.providers.exceptions import ProviderError
 
@@ -59,6 +60,7 @@ _ADAPTERS = {
     ProviderType.PHONEPE: PhonePeAdapter(),
     ProviderType.KEKA: KekaAdapter(),
     ProviderType.EIGHTFOLD: EightfoldAdapter(),
+    ProviderType.ZWAYAM: ZwayamAdapter(),
 }
 
 
@@ -255,6 +257,27 @@ def validate_registry(registry: CompanyRegistry) -> None:
             if missing:
                 raise ValueError(
                     f"{company.name}: RippleHire provider is missing "
+                    f"config fields: {', '.join(missing)}"
+                )
+
+        elif provider.type == ProviderType.ZWAYAM:
+            missing = []
+
+            if not config.base_url:
+                missing.append("base_url")
+
+            if not config.company_identifier:
+                missing.append("company_identifier")
+
+            if not (config.model_extra or {}).get("domain"):
+                missing.append("domain")
+
+            if not config.public_base_url:
+                missing.append("public_base_url")
+
+            if missing:
+                raise ValueError(
+                    f"{company.name}: Zwayam provider is missing "
                     f"config fields: {', '.join(missing)}"
                 )
 
