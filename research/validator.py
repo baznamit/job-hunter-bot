@@ -33,6 +33,7 @@ from src.providers import (
     KekaAdapter,
     LeverAdapter,
     OracleAdapter,
+    PhenomAdapter,
     PhonePeAdapter,
     RippleHireAdapter,
     SmartRecruitersAdapter,
@@ -63,6 +64,7 @@ _ADAPTERS = {
     ProviderType.EIGHTFOLD: EightfoldAdapter(),
     ProviderType.ZWAYAM: ZwayamAdapter(),
     ProviderType.CAPCO: CapcoAdapter(),
+    ProviderType.PHENOM: PhenomAdapter(),
 }
 
 
@@ -317,6 +319,28 @@ def validate_registry(registry: CompanyRegistry) -> None:
             if missing:
                 raise ValueError(
                     f"{company.name}: TalentBrew provider "
+                    f"is missing config fields: "
+                    f"{', '.join(missing)}"
+                )
+
+        elif provider.type == ProviderType.PHENOM:
+            missing = []
+
+            if not config.base_url:
+                missing.append("base_url")
+
+            if not config.search_terms:
+                missing.append("search_terms")
+
+            if not config.page_size:
+                missing.append("page_size")
+
+            if not config.max_pages:
+                missing.append("max_pages")
+
+            if missing:
+                raise ValueError(
+                    f"{company.name}: Phenom provider "
                     f"is missing config fields: "
                     f"{', '.join(missing)}"
                 )

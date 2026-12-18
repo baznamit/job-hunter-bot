@@ -5531,6 +5531,88 @@ def run_zwayam_check():
         raise SystemExit(1)
 
 
+def run_phenom_check():
+    """Read-only live check of the Phenom adapter against NTT DATA."""
+    import time
+    from collections import Counter
+
+    from research.loader import load_registry
+    from src.filters import JobFilter
+    from src.providers.phenom import PhenomAdapter
+
+    matches = [
+        company
+        for company in load_registry().companies
+        if company.id == "nttdata"
+    ]
+    if len(matches) != 1:
+        print(f"[PHENOM_CHECK] REGISTRY_ERROR found={len(matches)}")
+        raise SystemExit(1)
+
+    company = matches[0].model_copy(deep=True)
+    print("=" * 70)
+    print("PHENOM / NTT DATA ADAPTER CHECK - READ ONLY")
+    print(f"enabled={company.enabled} status={company.provider.status.value}")
+    print("=" * 70)
+
+    started = time.perf_counter()
+    try:
+        jobs = PhenomAdapter().fetch_jobs(company)
+    except Exception as exc:
+        print(
+            "[PHENOM_CHECK] FETCH_FAILED "
+            f"type={type(exc).__name__} "
+            f"category={getattr(exc, 'category', None)} "
+            f"status={getattr(exc, 'status', None)} "
+            f"message={str(exc)[:300]}"
+        )
+        raise SystemExit(1)
+    elapsed = time.perf_counter() - started
+
+    job_filter = JobFilter()
+    ids = [str(job.id) for job in jobs]
+    urls = [str(job.url) for job in jobs]
+    india = [job for job in jobs if job_filter._location_match(job.location)]
+    reasons = Counter()
+    included = []
+
+    for job in jobs:
+        result = job_filter.evaluate(job)
+        if result.included:
+            included.append(job)
+        else:
+            reasons[result.reason.value if result.reason else "unknown"] += 1
+
+    print(
+        f"[PHENOM_CHECK] jobs={len(jobs)} unique_ids={len(set(ids))} "
+        f"unique_urls={len(set(urls))} india_location_match={len(india)} "
+        f"elapsed_seconds={elapsed:.1f}"
+    )
+    print(
+        f"[PHENOM_CHECK] FILTER included={len(included)} "
+        f"rejections={dict(reasons)}"
+    )
+
+    for job in included[:5]:
+        print(
+            f"[PHENOM_CHECK] MATCH id={job.id} title={job.title!r} "
+            f"location={job.location!r} posted={job.posted_at} "
+            f"url={job.url}"
+        )
+
+    healthy = (
+        company.enabled
+        and bool(jobs)
+        and bool(included)
+        and len(set(ids)) == len(ids)
+        and len(set(urls)) == len(urls)
+    )
+    print(f"[PHENOM_CHECK] VERDICT={'PASS' if healthy else 'REVIEW'}")
+
+    if not healthy:
+        raise SystemExit(1)
+
+
 def _git_commit_sha():
     try:
         import subprocess
@@ -5594,10 +5676,17 @@ if __name__ == "__main__":
         action="store_true",
         help="Read-only live check of the Zwayam adapter against CRISIL",
     )
+    parser.add_argument(
+        "--phenom-check",
+        action="store_true",
+        help="Read-only live check of the Phenom adapter against NTT DATA",
+    )
 
     args = parser.parse_args()
 
-    if args.zwayam_check:
+    if args.phenom_check:
+        run_phenom_check()
+    elif args.zwayam_check:
         run_zwayam_check()
     elif args.workday_rate_limit_sample:
         run_workday_rate_limit_sample()
