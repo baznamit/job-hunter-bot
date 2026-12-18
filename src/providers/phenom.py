@@ -168,6 +168,7 @@ class PhenomAdapter(ProviderAdapter):
         for search_term in search_terms:
             offset = 0
             query_seen_ids: set[str] = set()
+            filtered_total: int | None = None
 
             for _ in range(max_pages):
                 page, total = self._fetch_page(
@@ -177,6 +178,18 @@ class PhenomAdapter(ProviderAdapter):
                     search_location=search_location,
                     offset=offset,
                 )
+
+                if filtered_total is None:
+                    filtered_total = total
+                elif total != filtered_total:
+                    self._emit_diagnostic(
+                        f"  [PHENOM] {company.name}: "
+                        "pagination dropped search filters; "
+                        f"term={search_term!r} offset={offset} "
+                        f"expected_total={filtered_total} "
+                        f"actual_total={total}"
+                    )
+                    break
 
                 if not page:
                     break

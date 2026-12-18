@@ -155,6 +155,38 @@ def test_fetch_raw_paginates_and_deduplicates_search_terms():
     assert [item["jobId"] for item in raw] == [2916, 3456]
 
 
+def test_fetch_raw_rejects_page_after_phenom_drops_filters():
+    first = record(2916)
+    unrelated = record(
+        9001,
+        title="AI Sales Lead",
+        country="Germany",
+        location="Erfurt, Germany",
+    )
+    pages = {
+        ("java", 0): ([first], 12),
+        ("java", 1): ([unrelated], 2391),
+    }
+
+    def fetch_page(
+        _company,
+        *,
+        search_term,
+        offset,
+        **_kwargs,
+    ):
+        return pages[(search_term, offset)]
+
+    with patch.object(
+        PhenomAdapter,
+        "_fetch_page",
+        side_effect=fetch_page,
+    ):
+        raw = PhenomAdapter()._fetch_raw(company())
+
+    assert [item["jobId"] for item in raw] == [2916]
+
+
 def test_parse_prefers_specific_city_and_skips_invalid_records():
     jobs = PhenomAdapter().parse(
         [
