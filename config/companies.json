@@ -1946,6 +1946,35 @@
       "notes": "Official Capco jobs API. Live pagination verified on 2026-12-18: 659 unique jobs across 7 pages, including Java Full Stack Developer roles in Bengaluru and Mumbai."
     },
     {
+      "id": "nttdata",
+      "name": "NTT DATA",
+      "category": "Consulting",
+      "priority": 2,
+      "enabled": true,
+      "career_page": "https://careers.nttdata.com/global/en",
+      "provider": {
+        "type": "phenom",
+        "status": "implemented",
+        "config": {
+          "base_url": "https://careers.nttdata.com/global/en",
+          "search_location": "India",
+          "search_terms": [
+            "java",
+            "spring boot",
+            "backend",
+            "full stack",
+            "software developer"
+          ],
+          "page_size": 10,
+          "max_pages": 20
+        }
+      },
+      "locations": [],
+      "roles": [],
+      "supports_remote": false,
+      "notes": "Official Phenom career site. India search responses are server-rendered with stable job IDs and canonical job URLs; live Java inventory verified on 2026-12-18."
+    },
+    {
       "id": "fiserv",
       "name": "Fiserv",
       "category": "Product",
