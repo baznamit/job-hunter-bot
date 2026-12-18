@@ -20,6 +20,18 @@ def test_registry_is_valid(registry):
     validate_registry(registry)
 
 
+def test_bnpparibas_remains_disabled_until_implemented(registry):
+    company = next(
+        company
+        for company in registry.companies
+        if company.id == "bnpparibas"
+    )
+
+    assert not company.enabled
+    assert company.provider.type == ProviderType.UNKNOWN
+    assert company.provider.status == ProviderStatus.RESEARCH_PENDING
+
+
 def test_postman_uses_verified_workday_configuration(
     registry,
 ):

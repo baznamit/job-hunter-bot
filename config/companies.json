@@ -559,7 +559,7 @@
       "name": "BNP Paribas",
       "category": "Banking",
       "priority": 2,
-      "enabled": true,
+      "enabled": false,
       "career_page": "https://group.bnpparibas/en/careers/all-job-offers/india",
       "provider": {
         "type": "unknown",
