@@ -1924,6 +1924,28 @@
       "notes": "Official careers Apply links to this Workday board. The Workday adapter fetched 394 unique postings across 20 pages. A live comparison found all 388 careers-UI IDs in Workday plus six additional Workday postings with live detail records."
     },
     {
+      "id": "capco",
+      "name": "Capco",
+      "category": "Consulting",
+      "priority": 2,
+      "enabled": true,
+      "career_page": "https://www.capco.com/Careers/Job-Search",
+      "provider": {
+        "type": "capco",
+        "status": "verified",
+        "config": {
+          "api_url": "https://www.capco.com/api/jobs/getjobs",
+          "public_base_url": "https://www.capco.com/en/Careers/Job%20Search/Office%20Detail",
+          "page_size": 100,
+          "max_pages": 20
+        }
+      },
+      "locations": [],
+      "roles": [],
+      "supports_remote": false,
+      "notes": "Official Capco jobs API. Live pagination verified on 2026-12-18: 659 unique jobs across 7 pages, including Java Full Stack Developer roles in Bengaluru and Mumbai."
+    },
+    {
       "id": "fiserv",
       "name": "Fiserv",
       "category": "Product",

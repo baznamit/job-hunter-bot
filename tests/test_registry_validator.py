@@ -7,6 +7,7 @@ from models.company import (
 from research.loader import load_registry
 from research.validator import validate_registry
 from src.main import _ADAPTERS
+from src.providers.capco import CapcoAdapter
 from src.providers.eightfold import EightfoldAdapter
 
 
@@ -446,3 +447,25 @@ def test_new_workday_companies_have_unique_ids(registry):
     assert ids.count("duckcreek") == 1
     assert ids.count("bakerhughes") == 1
     assert len(ids) == len(set(ids))
+
+
+def test_capco_uses_verified_provider_configuration(registry):
+    company = next(
+        company
+        for company in registry.companies
+        if company.id == "capco"
+    )
+
+    assert company.name == "Capco"
+    assert company.enabled is True
+    assert company.category.value == "Consulting"
+    assert company.provider.type == ProviderType.CAPCO
+    assert company.provider.status == ProviderStatus.VERIFIED
+    assert company.provider.config.page_size == 100
+    assert str(company.career_page) == (
+        "https://www.capco.com/Careers/Job-Search"
+    )
+    assert isinstance(
+        _ADAPTERS[company.provider.type],
+        CapcoAdapter,
+    )

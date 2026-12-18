@@ -36,6 +36,7 @@ class ProviderType(str, Enum):
     TURBOHIRE = "turbohire"
     KEKA = "keka"
     COGNIZANT = "cognizant"
+    CAPCO = "capco"
     ZOHO_RECRUIT = "zoho_recruit"
     FYND = "fynd"
     INFOSYS = "infosys"

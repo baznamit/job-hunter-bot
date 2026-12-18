@@ -17,6 +17,7 @@ from .keka import KekaAdapter
 from .kula import KulaAdapter
 from .eightfold import EightfoldAdapter
 from .cognizant import CognizantAdapter
+from .capco import CapcoAdapter
 from .zoho_recruit import ZohoRecruitAdapter
 from .fynd import FyndAdapter
 from .infosys import InfosysAdapter
@@ -50,6 +51,7 @@ __all__ = [
     "KulaAdapter",
     "EightfoldAdapter",
     "CognizantAdapter",
+    "CapcoAdapter",
     "ZohoRecruitAdapter",
     "FyndAdapter",
     "InfosysAdapter",

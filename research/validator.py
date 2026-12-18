@@ -26,6 +26,7 @@ from src.providers import (
     AtlassianAdapter,
     AshbyAdapter,
     BankOfAmericaAdapter,
+    CapcoAdapter,
     EightfoldAdapter,
     GreenhouseAdapter,
     HigherAdapter,
@@ -61,6 +62,7 @@ _ADAPTERS = {
     ProviderType.KEKA: KekaAdapter(),
     ProviderType.EIGHTFOLD: EightfoldAdapter(),
     ProviderType.ZWAYAM: ZwayamAdapter(),
+    ProviderType.CAPCO: CapcoAdapter(),
 }
 
 
@@ -278,6 +280,21 @@ def validate_registry(registry: CompanyRegistry) -> None:
             if missing:
                 raise ValueError(
                     f"{company.name}: Zwayam provider is missing "
+                    f"config fields: {', '.join(missing)}"
+                )
+
+        elif provider.type == ProviderType.CAPCO:
+            missing = []
+
+            if not config.api_url:
+                missing.append("api_url")
+
+            if not config.public_base_url:
+                missing.append("public_base_url")
+
+            if missing:
+                raise ValueError(
+                    f"{company.name}: Capco provider is missing "
                     f"config fields: {', '.join(missing)}"
                 )
 
