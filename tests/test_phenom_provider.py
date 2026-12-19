@@ -1,6 +1,8 @@
 import json
 from unittest.mock import Mock, patch
 
+import pytest
+
 from models.company import Company, ProviderType
 from research.loader import load_registry
 from research.validator import _ADAPTERS as VALIDATOR_ADAPTERS
@@ -121,7 +123,6 @@ def test_fetch_page_sends_india_search_parameters():
         "keywords": "spring boot",
         "location": "India",
         "from": 10,
-        "s": 1,
     }
 
 
@@ -155,7 +156,37 @@ def test_fetch_raw_paginates_and_deduplicates_search_terms():
     assert [item["jobId"] for item in raw] == [2916, 3456]
 
 
-def test_fetch_raw_rejects_page_after_phenom_drops_filters():
+def test_fetch_raw_uses_filtered_later_pages_and_preserves_total():
+    first_page = [record(job_id) for job_id in range(10)]
+    second_page = [
+        record(10, title="Senior Java Python Developer"),
+        record(11, title="Principal Java Python Developer"),
+    ]
+    calls = []
+
+    def fetch_page(
+        _company,
+        *,
+        search_term,
+        search_location,
+        offset,
+        **_kwargs,
+    ):
+        calls.append((search_term, search_location, offset))
+        return (first_page, 12) if offset == 0 else (second_page, 12)
+
+    with patch.object(
+        PhenomAdapter,
+        "_fetch_page",
+        side_effect=fetch_page,
+    ):
+        raw = PhenomAdapter()._fetch_raw(company())
+
+    assert len(raw) == 12
+    assert calls == [("java", "India", 0), ("java", "India", 10)]
+
+
+def test_fetch_raw_fails_when_filtered_total_changes_during_pagination():
     first = record(2916)
     unrelated = record(
         9001,
@@ -181,10 +212,27 @@ def test_fetch_raw_rejects_page_after_phenom_drops_filters():
         PhenomAdapter,
         "_fetch_page",
         side_effect=fetch_page,
-    ):
-        raw = PhenomAdapter()._fetch_raw(company())
+    ), pytest.raises(RuntimeError, match="filtered inventory changed"):
+        PhenomAdapter()._fetch_raw(company())
 
-    assert [item["jobId"] for item in raw] == [2916]
+
+def test_fetch_raw_fails_on_empty_page_before_filtered_total():
+    with patch.object(
+        PhenomAdapter,
+        "_fetch_page",
+        side_effect=[([record(2916)], 12), ([], 12)],
+    ), pytest.raises(RuntimeError, match="empty page before"):
+        PhenomAdapter()._fetch_raw(company(page_size=1))
+
+
+def test_fetch_raw_fails_on_repeated_page_without_forward_progress():
+    repeated = record(2916)
+    with patch.object(
+        PhenomAdapter,
+        "_fetch_page",
+        side_effect=[([repeated], 12), ([repeated], 12)],
+    ), pytest.raises(RuntimeError, match="made no forward progress"):
+        PhenomAdapter()._fetch_raw(company(page_size=1))
 
 
 def test_parse_prefers_specific_city_and_skips_invalid_records():

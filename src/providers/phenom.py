@@ -112,7 +112,6 @@ class PhenomAdapter(ProviderAdapter):
             params["location"] = search_location
         if offset:
             params["from"] = offset
-            params["s"] = 1
 
         response = requests.get(
             f"{base_url}/search-results",
@@ -189,9 +188,22 @@ class PhenomAdapter(ProviderAdapter):
                         f"expected_total={filtered_total} "
                         f"actual_total={total}"
                     )
-                    break
+                    raise RuntimeError(
+                        f"{company.name}: Phenom filtered inventory changed "
+                        f"during pagination for search term "
+                        f"{search_term!r} at offset={offset} "
+                        f"(expected_total={filtered_total}, "
+                        f"actual_total={total})"
+                    )
 
                 if not page:
+                    if offset < total:
+                        raise RuntimeError(
+                            f"{company.name}: Phenom pagination returned "
+                            f"an empty page before the filtered inventory "
+                            f"was complete for search term {search_term!r} "
+                            f"(offset={offset}, total={total})"
+                        )
                     break
 
                 new_on_page = 0
@@ -220,8 +232,14 @@ class PhenomAdapter(ProviderAdapter):
 
                 offset += len(page)
 
-                if offset >= total or new_on_page == 0:
+                if offset >= total:
                     break
+                if new_on_page == 0:
+                    raise RuntimeError(
+                        f"{company.name}: Phenom pagination made no "
+                        f"forward progress for search term {search_term!r} "
+                        f"(offset={offset}, total={total})"
+                    )
             else:
                 raise RuntimeError(
                     f"{company.name}: Phenom pagination exceeded "
