@@ -1,7 +1,7 @@
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -920,6 +920,37 @@ def test_smartrecruiters_unknown_location():
     )[0]
 
     assert job.location == "Unknown"
+
+
+@patch("src.providers.smartrecruiters.requests.get")
+def test_smartrecruiters_continues_after_short_page_until_total(mock_get):
+    first = mock_get.return_value
+    first.status_code = 200
+    first.json.return_value = {"content": [{"id": "1"}] * 40, "totalFound": 120}
+    second = Mock(status_code=200)
+    second.json.return_value = {"content": [{"id": "2"}] * 40, "totalFound": 120}
+    third = Mock(status_code=200)
+    third.json.return_value = {"content": [{"id": "3"}] * 40, "totalFound": 120}
+    mock_get.side_effect = [first, second, third]
+
+    raw = SmartRecruitersAdapter()._fetch_raw(
+        _company(ProviderType.SMARTRECRUITERS, company_identifier="Canva")
+    )
+
+    assert len(raw["content"]) == 120
+    assert [call.kwargs["params"]["offset"] for call in mock_get.call_args_list] == [0, 40, 80]
+
+
+@patch("src.providers.smartrecruiters.requests.get")
+def test_smartrecruiters_empty_page_before_total_fails(mock_get):
+    response = mock_get.return_value
+    response.status_code = 200
+    response.json.return_value = {"content": [], "totalFound": 10}
+
+    with pytest.raises(RuntimeError, match="ended early"):
+        SmartRecruitersAdapter()._fetch_raw(
+            _company(ProviderType.SMARTRECRUITERS, company_identifier="Canva")
+        )
 
 
 def test_smartrecruiters_mumbai_java_role_matches_current_filters():

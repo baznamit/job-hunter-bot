@@ -26,6 +26,7 @@ class SmartRecruitersAdapter(ProviderAdapter):
 
         all_content: list[dict] = []
         offset = 0
+        expected_total: int | None = None
 
         while True:
             response = requests.get(
@@ -45,19 +46,45 @@ class SmartRecruitersAdapter(ProviderAdapter):
             data = response.json()
             content = data.get("content", [])
 
+            if not isinstance(content, list):
+                raise RuntimeError(
+                    f"{company.name}: SmartRecruiters content is not a list"
+                )
+
+            total = data.get("totalFound")
+            if total is not None and (
+                isinstance(total, bool)
+                or not isinstance(total, int)
+                or total < 0
+            ):
+                raise RuntimeError(
+                    f"{company.name}: SmartRecruiters returned invalid totalFound"
+                )
+            if total is not None:
+                if expected_total is None:
+                    expected_total = total
+                elif total != expected_total:
+                    raise RuntimeError(
+                        f"{company.name}: SmartRecruiters totalFound changed "
+                        f"during pagination ({expected_total} -> {total})"
+                    )
+
             all_content.extend(content)
 
             if not content:
+                if expected_total is not None and offset < expected_total:
+                    raise RuntimeError(
+                        f"{company.name}: SmartRecruiters pagination ended "
+                        f"early ({offset}/{expected_total})"
+                    )
                 break
-
-            total = data.get("totalFound")
 
             offset += len(content)
 
-            if total is not None and offset >= total:
+            if expected_total is not None and offset >= expected_total:
                 break
 
-            if len(content) < _PAGE_SIZE:
+            if expected_total is None and len(content) < _PAGE_SIZE:
                 break
 
         return {"content": all_content}

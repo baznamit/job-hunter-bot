@@ -11,6 +11,16 @@ on:
       - main
       - master
 
+  workflow_dispatch:
+    inputs:
+      test_scope:
+        description: "Focused test set to run"
+        required: true
+        type: choice
+        default: smartrecruiters
+        options:
+          - smartrecruiters
+
 jobs:
   build:
 
@@ -44,7 +54,11 @@ jobs:
 
       - name: Run Tests
         run: |
-          python -m pytest -q
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            python -m pytest tests/test_providers.py -k smartrecruiters -q
+          else
+            python -m pytest -q
+          fi
 
       - name: Run Research Pipeline
         run: |
