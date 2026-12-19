@@ -1,3 +1,4 @@
+import json
 from unittest.mock import patch
 
 import pytest
@@ -58,3 +59,50 @@ def test_feed_description_and_detail_budget():
     assert len(matching) == 1
     assert fetch.call_count == report.detail_requests == DETAIL_LIMIT
     assert report.cache_hits == 1
+
+
+def test_smartrecruiters_description_uses_public_posting_detail_api():
+    job = Job(
+        id="744000167593609",
+        title="Java Developer",
+        company="Sutherland",
+        location="Mumbai, MH, in",
+        url=(
+            "https://jobs.smartrecruiters.com/Sutherland/"
+            "744000167593609"
+        ),
+    )
+    response = {
+        "jobAd": {
+            "sections": {
+                "jobDescription": {
+                    "title": "Job Description",
+                    "text": "Build Java and Spring Boot services.",
+                },
+                "qualifications": {
+                    "title": "Qualifications",
+                    "text": "Python experience is useful.",
+                },
+            }
+        }
+    }
+
+    with patch("src.career_focus.requests.get") as get:
+        get.return_value.__enter__.return_value.json.return_value = response
+        get.return_value.__enter__.return_value.iter_content.return_value = [
+            json.dumps(response).encode()
+        ]
+        matching, direct, promoted, report = select_jobs(
+            [job],
+            JobFilter(career_focus=True),
+        )
+
+    assert len(matching) == 1
+    assert matching[0].tech_tags == ["Java", "Spring Boot", "Python"]
+    assert direct == 1
+    assert promoted == 0
+    assert report.outcomes["description_unavailable"] == 0
+    assert get.call_args.args[0] == (
+        "https://api.smartrecruiters.com/v1/companies/"
+        "Sutherland/postings/744000167593609"
+    )

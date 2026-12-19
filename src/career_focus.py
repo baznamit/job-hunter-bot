@@ -58,6 +58,7 @@ EXPERIENCE = re.compile(
     re.I,
 )
 WORKDAY = re.compile(r"(?P<tenant>[\w-]+)\.wd\d+\.myworkdayjobs\.com")
+SMARTRECRUITERS = re.compile(r"(?:www\.)?jobs\.smartrecruiters\.com", re.I)
 DETAIL_LIMIT = 5
 DETAIL_TIMEOUT = (2, 3)
 MAX_BYTES = 250_000
@@ -132,12 +133,30 @@ def _fetch_description(job: Job) -> str | None:
     url = urlsplit(str(job.url))
     workday = WORKDAY.fullmatch(url.hostname or "")
     path = re.fullmatch(r"/(?:[a-z]{2}-[A-Z]{2}/)?([^/]+)(/job/.+)", url.path)
+    smartrecruiters = SMARTRECRUITERS.fullmatch(url.hostname or "")
+    smartrecruiters_path = re.fullmatch(
+        r"/([^/]+)/(?P<posting_id>\d+)(?:-[^/]*)?/?",
+        url.path,
+    )
     if workday and path:
         target = f"https://{url.hostname}/wday/cxs/{workday['tenant']}/{path[1]}{path[2]}"
+    elif smartrecruiters and smartrecruiters_path:
+        company_identifier = smartrecruiters_path[1]
+        posting_id = smartrecruiters_path["posting_id"]
+        target = (
+            "https://api.smartrecruiters.com/v1/companies/"
+            f"{company_identifier}/postings/{posting_id}"
+        )
     else:
         target = str(job.url)
     try:
-        with requests.get(target, timeout=DETAIL_TIMEOUT, stream=True) as response:
+        request_kwargs = {
+            "timeout": DETAIL_TIMEOUT,
+            "stream": True,
+        }
+        if smartrecruiters and smartrecruiters_path:
+            request_kwargs["headers"] = {"Accept": "application/json"}
+        with requests.get(target, **request_kwargs) as response:
             response.raise_for_status()
             data = bytearray()
             for chunk in response.iter_content(chunk_size=16_384):
@@ -148,6 +167,21 @@ def _fetch_description(job: Job) -> str | None:
             if workday and path:
                 info = json.loads(body).get("jobPostingInfo", {})
                 return info.get("jobDescription") if info.get("canApply") is not False else None
+            if smartrecruiters and smartrecruiters_path:
+                detail = json.loads(body)
+                if not isinstance(detail, dict):
+                    return None
+                job_ad = detail.get("jobAd") or {}
+                if not isinstance(job_ad, dict):
+                    return None
+                sections = job_ad.get("sections") or {}
+                if not isinstance(sections, dict):
+                    return None
+                return "\n".join(
+                    f"{section.get('title', '')}\n{section.get('text', '')}"
+                    for section in sections.values()
+                    if isinstance(section, dict) and section.get("text")
+                ) or None
             # Use the posting description when the page exposes a JobPosting record.
             for script in re.findall(
                 rb'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',

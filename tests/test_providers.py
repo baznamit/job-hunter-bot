@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -740,6 +741,7 @@ def test_smartrecruiters_parses_job():
                 "department": {
                     "label": "Engineering",
                 },
+                "releasedDate": "2026-12-17T05:50:10.008Z",
             }
         ]
     }
@@ -757,6 +759,17 @@ def test_smartrecruiters_parses_job():
     assert job.title == "Backend Engineer"
     assert job.location == "Bengaluru, Karnataka, India"
     assert job.department == "Engineering"
+    assert job.posted_at is not None
+    assert job.posted_at == datetime(
+        2026,
+        12,
+        17,
+        5,
+        50,
+        10,
+        8_000,
+        tzinfo=timezone.utc,
+    )
     assert str(job.url) == (
         "https://jobs.smartrecruiters.com/"
         "Canva/6000000001224319"

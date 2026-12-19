@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import requests
 
 from models import Job
@@ -98,6 +100,16 @@ class SmartRecruitersAdapter(ProviderAdapter):
                     or department_data.get("name")
                 )
 
+                posted_at = None
+                released_date = item.get("releasedDate")
+                if isinstance(released_date, str) and released_date:
+                    try:
+                        posted_at = datetime.fromisoformat(
+                            released_date.replace("Z", "+00:00")
+                        )
+                    except ValueError:
+                        pass
+
                 url = (
                     "https://jobs.smartrecruiters.com/"
                     f"{identifier}/{posting_id}"
@@ -111,7 +123,7 @@ class SmartRecruitersAdapter(ProviderAdapter):
                         location=location,
                         url=url,
                         department=department,
-                        posted_at=None,
+                        posted_at=posted_at,
                     )
                 )
 
