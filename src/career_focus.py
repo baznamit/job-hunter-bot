@@ -202,12 +202,20 @@ def _fetch_description(job: Job) -> str | None:
         return None
 
 
-def candidate_jobs(jobs: list[Job], job_filter: "JobFilter") -> list[Job]:
-    """Return ordered jobs that may need Career Focus description evidence."""
+def candidate_jobs(
+    jobs: list[Job],
+    job_filter: "JobFilter",
+    *,
+    require_location: bool = True,
+) -> list[Job]:
+    """Return ordered role candidates that may need provider detail."""
     candidates = [
         job for job in jobs
         if ROLE.search(job.title)
-        and job_filter._location_match(job.location)
+        and (
+            not require_location
+            or job_filter._location_match(job.location)
+        )
         and job_filter._exclude_keyword_match(job.title)
         and job_filter._seniority_match(job.title)
     ]

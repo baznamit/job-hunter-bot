@@ -3,6 +3,7 @@ from threading import Barrier
 
 import requests
 
+from models import Job
 from models.company import (
     Company,
     CompanyCategory,
@@ -397,6 +398,89 @@ def test_incomplete_listing_row_falls_back_to_detail_page(
     assert jobs[0].title == "Software Engineer"
     assert jobs[0].location == "Mumbai"
     assert mock_fetch_html.call_count == 2
+
+
+@patch.object(SuccessFactorsAdapter, "_fetch_job_detail")
+@patch.object(SuccessFactorsAdapter, "_fetch_html")
+def test_notified_successfactors_fallback_skips_detail_fetch(
+    mock_fetch_html,
+    mock_fetch_job_detail,
+    capsys,
+):
+    adapter = SuccessFactorsAdapter()
+    company = _company(
+        ProviderType.SUCCESSFACTORS,
+        base_url="https://careers.ey.com",
+        listing_path="/ey/search/",
+        page_size=25,
+        search_location_param="city",
+        search_locations=["Mumbai"],
+        listing_row_selector="tr.data-row",
+        job_title_selector='td.colTitle a[href*="/job/"]',
+        job_location_selector="td.colLocation",
+    )
+    mock_fetch_html.return_value = (
+        '<table><tr class="data-row"><td class="colTitle">'
+        '<a href="/ey/job/Mumbai-Engineer/456/">Software Engineer</a>'
+        '</td><td class="colLocation"></td></tr></table>'
+    )
+
+    jobs = adapter.fetch_job_inventory(
+        company,
+        is_notified_url=lambda url: url.endswith("/456/"),
+    )
+
+    assert len(jobs) == 1
+    assert jobs[0].id == "456"
+    assert str(jobs[0].url).endswith("/456/")
+    assert jobs[0].title == "Previously notified posting"
+    mock_fetch_html.assert_called_once()
+    mock_fetch_job_detail.assert_not_called()
+    assert "submitted_urls=0" in capsys.readouterr().out
+
+
+@patch.object(SuccessFactorsAdapter, "_fetch_job_detail")
+@patch.object(SuccessFactorsAdapter, "_fetch_html")
+def test_unseen_successfactors_fallback_still_fetches_detail(
+    mock_fetch_html,
+    mock_fetch_job_detail,
+):
+    adapter = SuccessFactorsAdapter()
+    company = _company(
+        ProviderType.SUCCESSFACTORS,
+        base_url="https://careers.ey.com",
+        listing_path="/ey/search/",
+        page_size=25,
+        search_location_param="city",
+        search_locations=["Mumbai"],
+        listing_row_selector="tr.data-row",
+        job_title_selector='td.colTitle a[href*="/job/"]',
+        job_location_selector="td.colLocation",
+    )
+    mock_fetch_html.return_value = (
+        '<table><tr class="data-row"><td class="colTitle">'
+        '<a href="/ey/job/Mumbai-Engineer/456/">Software Engineer</a>'
+        '</td><td class="colLocation"></td></tr></table>'
+    )
+    mock_fetch_job_detail.return_value = (
+        Job(
+            id="456",
+            title="Software Engineer",
+            company=company.name,
+            location="Mumbai",
+            url="https://careers.ey.com/ey/job/Mumbai-Engineer/456/",
+        ),
+        "parsed",
+    )
+
+    jobs = adapter.fetch_job_inventory(
+        company,
+        is_notified_url=lambda _url: False,
+    )
+
+    assert len(jobs) == 1
+    assert jobs[0].title == "Software Engineer"
+    mock_fetch_job_detail.assert_called_once()
 
 
 def test_fetch_html_reuses_session_on_the_current_thread():

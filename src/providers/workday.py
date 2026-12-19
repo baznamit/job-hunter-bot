@@ -852,6 +852,7 @@ class WorkdayAdapter(ProviderAdapter):
         postings: list[dict],
         *,
         deadline: float | None = None,
+        is_notified_url: Callable[[str], bool] | None = None,
     ) -> WorkdayCoverageReport:
         """Enrich only ambiguous Workday locations in place."""
         report = WorkdayCoverageReport()
@@ -899,6 +900,23 @@ class WorkdayAdapter(ProviderAdapter):
             if candidate_key in seen_candidates:
                 continue
             seen_candidates.add(candidate_key)
+
+            if is_notified_url is not None:
+                config = company.provider.config
+                base_url = (
+                    f"https://{config.tenant}.{config.cluster}.myworkdayjobs.com"
+                )
+                inventory_job = self._parse_item(
+                    posting,
+                    company,
+                    base_url,
+                    board,
+                )
+                if inventory_job is not None and is_notified_url(
+                    str(inventory_job.url)
+                ):
+                    continue
+
             category = None
             if self._candidate_classifier is not None:
                 try:
@@ -1256,6 +1274,8 @@ class WorkdayAdapter(ProviderAdapter):
     def fetch_jobs_with_report(
         self,
         company: Company,
+        *,
+        is_notified_url: Callable[[str], bool] | None = None,
     ) -> tuple[list[Job], WorkdayCoverageReport]:
         report = WorkdayCoverageReport()
         deadline = (
@@ -1263,11 +1283,13 @@ class WorkdayAdapter(ProviderAdapter):
             + self._request_policy.company_budget_seconds
         )
         try:
-            raw = self._fetch_raw(
-                company,
-                report=report,
-                deadline=deadline,
-            )
+            raw_kwargs = {
+                "report": report,
+                "deadline": deadline,
+            }
+            if is_notified_url is not None:
+                raw_kwargs["is_notified_url"] = is_notified_url
+            raw = self._fetch_raw(company, **raw_kwargs)
         except Exception as exc:
             report.listing_status = "failed"
             if (
@@ -1302,6 +1324,7 @@ class WorkdayAdapter(ProviderAdapter):
         *,
         report: WorkdayCoverageReport | None = None,
         deadline: float | None = None,
+        is_notified_url: Callable[[str], bool] | None = None,
     ) -> dict:
         report = report or WorkdayCoverageReport()
         if deadline is None:
@@ -1382,6 +1405,7 @@ class WorkdayAdapter(ProviderAdapter):
             company,
             deduplicated,
             deadline=deadline,
+            is_notified_url=is_notified_url,
         )
         self._merge_enrichment_report(report, enrichment)
 

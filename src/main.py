@@ -591,7 +591,11 @@ def _build_message(
     return batches[0].message
 
 
-def _fetch_adapter_inventory(adapter, company) -> list[Job]:
+def _fetch_adapter_inventory(
+    adapter,
+    company,
+    notified_store: SeenStore | None = None,
+) -> list[Job]:
     """Use a provider's lightweight inventory hook when it defines one."""
     inventory_method = getattr(
         type(adapter),
@@ -599,7 +603,15 @@ def _fetch_adapter_inventory(adapter, company) -> list[Job]:
         None,
     )
     if callable(inventory_method):
-        return inventory_method(adapter, company)
+        return inventory_method(
+            adapter,
+            company,
+            is_notified_url=(
+                notified_store.contains_url
+                if notified_store is not None
+                else None
+            ),
+        )
     return adapter.fetch_jobs(company)
 
 
@@ -611,6 +623,7 @@ def _fetch_jobs_with_recovery(
     *,
     include_report: bool = False,
     workday_policy: WorkdayRequestPolicy | None = None,
+    notified_store: SeenStore | None = None,
 ):
     """
     Fetch jobs and recover stale ATS mappings.
@@ -657,9 +670,15 @@ def _fetch_jobs_with_recovery(
             company.provider.type == ProviderType.WORKDAY
             and callable(getattr(adapter, "fetch_jobs_with_report", None))
         ):
-            jobs, report = adapter.fetch_jobs_with_report(company)
+            if notified_store is not None and isinstance(adapter, WorkdayAdapter):
+                jobs, report = adapter.fetch_jobs_with_report(
+                    company,
+                    is_notified_url=notified_store.contains_url,
+                )
+            else:
+                jobs, report = adapter.fetch_jobs_with_report(company)
         else:
-            jobs = _fetch_adapter_inventory(adapter, company)
+            jobs = _fetch_adapter_inventory(adapter, company, notified_store)
             report = SimpleNamespace(
                 coverage_status="complete",
                 listing_status="complete",
@@ -682,6 +701,7 @@ def _fetch_jobs_with_recovery(
         jobs = _recover_and_retry_fetch(
             company,
             workday_policy,
+            notified_store,
         )
 
         if jobs is None:
@@ -767,6 +787,7 @@ def _fetch_jobs_with_recovery(
 def _recover_and_retry_fetch(
     company,
     workday_policy: WorkdayRequestPolicy | None = None,
+    notified_store: SeenStore | None = None,
 ) -> list[Job] | None:
     """Attempt to recover from stale provider and retry fetching jobs."""
     recovered_company = _recover_stale_provider(company)
@@ -795,7 +816,20 @@ def _recover_and_retry_fetch(
         return None
 
     try:
-        jobs = _fetch_adapter_inventory(recovered_adapter, recovered_company)
+        if (
+            notified_store is not None
+            and isinstance(recovered_adapter, WorkdayAdapter)
+        ):
+            jobs, _ = recovered_adapter.fetch_jobs_with_report(
+                recovered_company,
+                is_notified_url=notified_store.contains_url,
+            )
+        else:
+            jobs = _fetch_adapter_inventory(
+                recovered_adapter,
+                recovered_company,
+                notified_store,
+            )
         print(
             f"  [RECOVERED] {company.name}: jobs fetched using "
             f"{recovered_company.provider.type.value}",
@@ -1081,6 +1115,7 @@ def _run_company(
             recovery_settings,
             include_report=True,
             workday_policy=workday_policy,
+            notified_store=notified_store,
         )
         _apply_coverage_report(result, report)
 
@@ -1113,9 +1148,25 @@ def _run_company(
         uses_provider_enrichment = False
         if candidates and callable(enrich_method):
             enrichment_candidates = (
-                candidate_jobs(candidates, job_filter)
+                candidate_jobs(
+                    candidates,
+                    job_filter,
+                    require_location=getattr(
+                        type(adapter),
+                        "inventory_has_location",
+                        True,
+                    ),
+                )
                 if job_filter.career_focus
-                else []
+                else (
+                    candidates
+                    if not getattr(
+                        type(adapter),
+                        "inventory_has_location",
+                        True,
+                    )
+                    else []
+                )
             )
             if enrichment_candidates:
                 enriched = enrich_method(
@@ -1126,15 +1177,12 @@ def _run_company(
                 uses_provider_enrichment = True
             else:
                 enriched = []
-            descriptions_by_url = {
-                str(job.url): job.description
+            enriched_by_url = {
+                str(job.url): job
                 for job in enriched
-                if job.description
             }
             candidates = [
-                job.model_copy(update={"description": descriptions_by_url[str(job.url)]})
-                if str(job.url) in descriptions_by_url
-                else job
+                enriched_by_url.get(str(job.url), job)
                 for job in candidates
             ]
 

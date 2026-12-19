@@ -11,6 +11,7 @@ from src.main import (
     _run_company,
 )
 from src.providers.greenhouse import GreenhouseAdapter
+from src.providers.lever import LeverAdapter
 from src.run_result import CompanyRunResult
 from src.store import SeenStore
 
@@ -313,6 +314,94 @@ def test_greenhouse_detail_failure_is_not_retried_as_page_scrape(tmp_path):
     assert result.success
     assert result.matching == []
     assert store.filter_new([unseen]) == [unseen]
+
+
+def test_lever_details_are_fetched_only_after_notified_filter(tmp_path):
+    company = SimpleNamespace(
+        id="cred",
+        name="CRED",
+        provider=SimpleNamespace(
+            type=ProviderType.LEVER,
+            config=SimpleNamespace(board="cred"),
+        ),
+    )
+    seen = _job("Backend Engineer", "Mumbai")
+    unseen = _job("Software Development Engineer", "Unknown")
+    unseen.url = "https://jobs.lever.co/cred/new"
+    store = SeenStore(tmp_path / "seen.json")
+    store.mark_seen([seen])
+    detailed = unseen.model_copy(update={
+        "location": "Mumbai, India",
+        "description": "Build React services. Requires 4 years of experience.",
+    })
+
+    with (
+        patch(
+            "src.main._fetch_jobs_with_recovery",
+            return_value=([seen, unseen], None),
+        ),
+        patch.object(
+            LeverAdapter,
+            "_fetch_posting_detail",
+            side_effect=lambda job, _company: (
+                detailed
+                if job.url == unseen.url
+                else pytest.fail("notified Lever detail was fetched")
+            ),
+        ) as fetch_detail,
+    ):
+        result = _run_company(
+            company,
+            adapter=LeverAdapter(),
+            job_filter=JobFilter(career_focus=True),
+            recovery_store=None,
+            recovery_settings={},
+            notified_store=store,
+        )
+
+    fetch_detail.assert_called_once()
+    assert result.jobs_skipped_notified == 1
+    assert result.jobs_assessed == 1
+    assert len(result.matching) == 1
+    assert result.matching[0].location == "Mumbai, India"
+
+
+def test_lever_resolves_inventory_location_without_career_focus(tmp_path):
+    company = SimpleNamespace(
+        id="cred",
+        name="CRED",
+        provider=SimpleNamespace(
+            type=ProviderType.LEVER,
+            config=SimpleNamespace(board="cred"),
+        ),
+    )
+    unseen = _job("Backend Engineer", "Unknown")
+    unseen.url = "https://jobs.lever.co/cred/new"
+    store = SeenStore(tmp_path / "seen.json")
+    detailed = unseen.model_copy(update={"location": "Mumbai, India"})
+
+    with (
+        patch(
+            "src.main._fetch_jobs_with_recovery",
+            return_value=([unseen], None),
+        ),
+        patch.object(
+            LeverAdapter,
+            "_fetch_posting_detail",
+            return_value=detailed,
+        ) as fetch_detail,
+    ):
+        result = _run_company(
+            company,
+            adapter=LeverAdapter(),
+            job_filter=JobFilter(),
+            recovery_store=None,
+            recovery_settings={},
+            notified_store=store,
+        )
+
+    fetch_detail.assert_called_once_with(unseen, company)
+    assert result.jobs_assessed == 1
 
 
 def test_pipeline_summary_reports_early_skip_counts(capsys):

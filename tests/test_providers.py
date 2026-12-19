@@ -164,6 +164,55 @@ def test_lever_preserves_role_description_and_skills():
     assert "great products" not in description
 
 
+@patch("src.providers.lever.requests.get")
+def test_lever_inventory_uses_lightweight_html(mock_get):
+    mock_get.return_value.status_code = 200
+    mock_get.return_value.text = (
+        '<div class="lever"><ul>'
+        '<li><a href="https://jobs.lever.co/cred/posting-123">'
+        "Backend Engineer</a></li></ul></div>"
+    )
+    company = _company(ProviderType.LEVER, board="cred")
+
+    jobs = LeverAdapter().fetch_job_inventory(company)
+
+    assert len(jobs) == 1
+    assert jobs[0].id == "posting-123"
+    assert jobs[0].title == "Backend Engineer"
+    assert jobs[0].location == "Unknown"
+    assert jobs[0].description is None
+    assert mock_get.call_args.args[0].endswith("/postings/cred?mode=html")
+    assert mock_get.call_args.kwargs["headers"]["Accept"] == "text/html"
+
+
+@patch("src.providers.lever.requests.get")
+def test_lever_detail_enriches_location_and_description(mock_get):
+    mock_get.return_value.status_code = 200
+    mock_get.return_value.json.return_value = {
+        "id": "posting-123",
+        "text": "Backend Engineer",
+        "hostedUrl": "https://jobs.lever.co/cred/posting-123",
+        "categories": {"location": "Mumbai, India", "department": "Engineering"},
+        "descriptionPlain": "Build Java and Spring Boot services.",
+        "createdAt": 1_700_000_000_000,
+    }
+    company = _company(ProviderType.LEVER, board="cred")
+    job = Job(
+        id="posting-123",
+        title="Backend Engineer",
+        company="Test Co",
+        location="Unknown",
+        url="https://jobs.lever.co/cred/posting-123",
+    )
+
+    enriched = LeverAdapter()._fetch_posting_detail(job, company)
+
+    assert enriched.location == "Mumbai, India"
+    assert enriched.department == "Engineering"
+    assert enriched.description == "Build Java and Spring Boot services."
+    assert mock_get.call_args.args[0].endswith("/postings/cred/posting-123?mode=json")
+
+
 def test_lever_empty_location_falls_back_to_remote():
     raw = json.loads((FIXTURES / "lever_response.json").read_text())
     company = _company(ProviderType.LEVER, board="atlassian")

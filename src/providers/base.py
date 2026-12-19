@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 
 import requests
 
@@ -40,6 +41,19 @@ class ProviderAdapter(ABC):
     def fetch_jobs(self, company: Company) -> list[Job]:
         raw = self._fetch_raw(company)
         return self.parse(raw, company)
+
+    def fetch_job_inventory(
+        self,
+        company: Company,
+        *,
+        is_notified_url: Callable[[str], bool] | None = None,
+    ) -> list[Job]:
+        """Fetch normalized jobs; staged adapters may use the predicate.
+
+        Providers can override this hook to avoid detail requests for jobs
+        already notified. The default keeps existing adapter behavior.
+        """
+        return self.fetch_jobs(company)
 
     def validate(self, company: Company) -> bool:
         """

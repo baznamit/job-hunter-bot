@@ -12,6 +12,7 @@ import requests
 from models import Job
 from models.company import ProviderType
 from src.main import (
+    _fetch_jobs_with_recovery,
     _print_workday_health_summary,
     _print_performance_summary,
     _process_jobs_for_company,
@@ -866,6 +867,45 @@ def test_partial_workday_report_reaches_company_result_without_shared_state():
     assert result.enrichment_resolved == 1
     assert result.enrichment_unstarted == 1
     assert result.matching == [_job(1)]
+
+
+def test_workday_fetch_receives_notified_url_predicate(tmp_path):
+    company = _company()
+    adapter = WorkdayAdapter()
+    store = SeenStore(tmp_path / "seen.json")
+    notified_job = Job(
+        id="known",
+        title="Known Software Engineer",
+        company=company.name,
+        location="Mumbai, India",
+        url=(
+            "https://test.wd1.myworkdayjobs.com/en-US/Careers/"
+            "job/IN-MH-MUMBAI/known"
+        ),
+    )
+    store.mark_seen([notified_job])
+    recovery = MagicMock()
+    recovery.should_attempt.return_value = (True, None)
+    report = WorkdayCoverageReport()
+
+    with patch.object(
+        adapter,
+        "fetch_jobs_with_report",
+        return_value=([], report),
+    ) as fetch:
+        jobs, returned_report = _fetch_jobs_with_recovery(
+            company,
+            adapter,
+            recovery,
+            {},
+            include_report=True,
+            notified_store=store,
+        )
+
+    predicate = fetch.call_args.kwargs["is_notified_url"]
+    assert predicate(str(notified_job.url)) is True
+    assert jobs == []
+    assert returned_report is report
 
 
 def test_waiting_request_rechecks_a_cooldown_extension():

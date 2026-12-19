@@ -126,6 +126,48 @@ def test_only_ambiguous_locations_trigger_detail_fetch():
     assert "_resolved_location" not in postings[1]
 
 
+def test_notified_ambiguous_location_skips_detail_request():
+    adapter = WorkdayAdapter()
+    company = _company()
+    company.name = "Duck Creek"
+    postings = [
+        {
+            "title": "Senior Software Engineer",
+            "externalPath": "/job/Mumbai-India/Job-1",
+            "locationsText": "2 Locations",
+            "_workday_board": "duckcreekcareers",
+        },
+        {
+            "title": "Senior Software Engineer",
+            "externalPath": "/job/Mumbai-India/Job-2",
+            "locationsText": "2 Locations",
+            "_workday_board": "duckcreekcareers",
+        },
+    ]
+    notified_url = (
+        "https://duckcreek.wd1.myworkdayjobs.com/en-US/"
+        "duckcreekcareers/job/Mumbai-India/Job-1"
+    )
+
+    with patch.object(
+        adapter,
+        "_fetch_detail_location",
+        side_effect=lambda *_: _fake_detail_result(adapter, "Mumbai, India"),
+    ) as fetch_detail:
+        report = adapter._enrich_ambiguous_locations(
+            company,
+            postings,
+            is_notified_url=lambda url: url == notified_url,
+        )
+
+    assert fetch_detail.call_count == 1
+    assert fetch_detail.call_args.args[2]["externalPath"].endswith("Job-2")
+    assert report.enrichment_candidates == 1
+    assert report.enrichment_attempted == 1
+    assert "_resolved_location" not in postings[0]
+    assert postings[1]["_resolved_location"] == "Mumbai, India"
+
+
 def test_failed_enrichment_preserves_original_location():
     adapter = WorkdayAdapter()
 

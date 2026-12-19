@@ -25,6 +25,10 @@ class SeenStore:
     def __init__(self, path: Path) -> None:
         self._path = path
         self._seen: set[str] = self._load()
+        self._seen_keys = {
+            hcltech_seen_key(url)
+            for url in self._seen
+        }
 
     # ── Public API ────────────────────────────────────────────────────────────
 
@@ -43,10 +47,7 @@ class SeenStore:
         notified only by ``mark_seen`` after successful delivery.
         """
         result = []
-        notified_keys = {
-            hcltech_seen_key(url)
-            for url in self._seen
-        }
+        notified_keys = set(self._seen_keys)
         candidates = set(notified_keys)
         encountered: set[str] = set()
         already_notified = 0
@@ -72,18 +73,12 @@ class SeenStore:
     def contains_url(self, url: str) -> bool:
         """Return whether the canonical URL is already in seen history."""
         key = hcltech_seen_key(url)
-        return any(
-            hcltech_seen_key(seen) == key
-            for seen in self._seen
-        )
+        return key in self._seen_keys
 
     def mark_seen(self, jobs: list[Job]) -> None:
         """Record jobs as seen and persist to disk immediately."""
         updated = set(self._seen)
-        existing_keys = {
-            hcltech_seen_key(url)
-            for url in updated
-        }
+        existing_keys = set(self._seen_keys)
         for job in jobs:
             key = self._key(job)
             if key in existing_keys:
@@ -92,6 +87,7 @@ class SeenStore:
             existing_keys.add(key)
         self._persist(updated)
         self._seen = updated
+        self._seen_keys = existing_keys
 
     @property
     def count(self) -> int:

@@ -828,6 +828,8 @@ class SuccessFactorsAdapter(ProviderAdapter):
     def fetch_jobs(
         self,
         company: Company,
+        *,
+        is_notified_url=None,
     ) -> list[Job]:
         config = company.provider.config
         matched_locations: dict[str, list[str]] = {}
@@ -979,6 +981,25 @@ class SuccessFactorsAdapter(ProviderAdapter):
             for url in job_urls
             if url not in jobs_by_url
         ]
+        notified_detail_urls = [
+            url
+            for url in detail_urls
+            if is_notified_url is not None and is_notified_url(url)
+        ]
+        notified_detail_set = set(notified_detail_urls)
+        for url in notified_detail_urls:
+            jobs_by_url[url] = Job(
+                id=self._extract_job_code("", url),
+                title="Previously notified posting",
+                company=company.name,
+                location="Unknown",
+                url=url,
+            )
+        if notified_detail_urls:
+            detail_urls = [
+                url for url in detail_urls
+                if url not in notified_detail_set
+            ]
         detail_started = time.perf_counter()
         detail_outcomes = {
             "parsed": 0,
@@ -1023,6 +1044,7 @@ class SuccessFactorsAdapter(ProviderAdapter):
             f"request_failures={detail_outcomes['request_failure']} "
             f"missing_title={detail_outcomes['missing_title']} "
             f"unexpected_errors={detail_outcomes['unexpected_error']} "
+            f"notified_skipped_details={len(notified_detail_urls)} "
             f"listing_records={listing_job_count} "
             f"elapsed_seconds={time.perf_counter() - detail_started:.2f}"
         )
@@ -1039,6 +1061,15 @@ class SuccessFactorsAdapter(ProviderAdapter):
             for url in job_urls
             if url in jobs_by_url
         ]
+
+    def fetch_job_inventory(
+        self,
+        company: Company,
+        *,
+        is_notified_url=None,
+    ) -> list[Job]:
+        """Defer fallback posting-page fetches for already-notified URLs."""
+        return self.fetch_jobs(company, is_notified_url=is_notified_url)
 
     def parse(
         self,
