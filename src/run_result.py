@@ -11,6 +11,9 @@ class CompanyRunResult:
     provider: str
 
     jobs_fetched: int = 0
+    jobs_skipped_notified: int = 0
+    duplicate_jobs_skipped: int = 0
+    jobs_assessed: int = 0
     matching: list[Job] = field(
         default_factory=list
     )

@@ -310,6 +310,7 @@ class AtlassianAdapter(ProviderAdapter):
                             re.I,
                         )
                     ),
+                    description=item.get("description") or None,
                 )
             )
 

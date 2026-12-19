@@ -114,6 +114,7 @@ def test_fetch_jobs_normalizes(mock_get_html):
     assert jobs[0].title == "Software Engineer II"
     assert jobs[0].company == "Atlassian"
     assert jobs[0].remote is True
+    assert "4+ years of backend engineering experience" in jobs[0].description
     assert str(jobs[0].url) == (
         "https://www.atlassian.com/"
         "company/careers/details/27346"

@@ -69,6 +69,27 @@ def test_greenhouse_job_fields():
     assert job.posted_at is not None
 
 
+def test_greenhouse_preserves_feed_description():
+    company = _company(ProviderType.GREENHOUSE, board="postman")
+    raw = {"jobs": [{
+        "id": 1, "title": "Backend Engineer",
+        "absolute_url": "https://example.com/jobs/1",
+        "content": "Build Java and Spring Boot services.",
+    }]}
+
+    assert GreenhouseAdapter().parse(raw, company)[0].description == raw["jobs"][0]["content"]
+
+
+@patch("src.providers.greenhouse.requests.get")
+def test_greenhouse_requests_job_content(mock_get):
+    response = mock_get.return_value
+    response.status_code = 200
+    response.json.return_value = {"jobs": []}
+    GreenhouseAdapter()._fetch_raw(_company(ProviderType.GREENHOUSE, board="postman"))
+
+    assert mock_get.call_args.kwargs["params"] == {"content": "true"}
+
+
 def test_greenhouse_null_location_defaults_to_unknown():
     raw = json.loads((FIXTURES / "greenhouse_response.json").read_text())
     company = _company(ProviderType.GREENHOUSE, board="postman")
@@ -101,6 +122,25 @@ def test_lever_job_fields():
     assert job.department == "Engineering"
     assert job.remote is False
     assert job.posted_at is not None
+
+
+def test_lever_preserves_role_description_and_skills():
+    company = _company(ProviderType.LEVER, board="example")
+    raw = [{
+        "id": "1", "text": "Backend Engineer",
+        "hostedUrl": "https://example.com/jobs/1",
+        "categories": {}, "openingPlain": "Build APIs.",
+        "descriptionBodyPlain": "Use Java and Spring Boot.",
+        "lists": [{"text": "Requirements", "content": "4 years experience"}],
+        "additionalPlain": "This company builds great products.",
+    }]
+
+    description = LeverAdapter().parse(raw, company)[0].description
+    assert "Build APIs." in description
+    assert "Java and Spring Boot." in description
+    assert "Requirements" in description
+    assert "4 years experience" in description
+    assert "great products" not in description
 
 
 def test_lever_empty_location_falls_back_to_remote():

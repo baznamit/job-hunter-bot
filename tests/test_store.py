@@ -43,6 +43,29 @@ def test_filter_new_returns_only_unseen(store):
     assert result == [new]
 
 
+def test_filter_new_with_counts_is_read_only_and_counts_duplicates(store, tmp_path):
+    seen = _job("https://example.com/jobs/1")
+    new = _job("https://example.com/jobs/2")
+    store.mark_seen([seen])
+    state_before = (tmp_path / "seen.json").read_bytes()
+
+    candidates, already_notified, duplicates = store.filter_new_with_counts(
+        [seen, new, new]
+    )
+
+    assert candidates == [new]
+    assert already_notified == 1
+    assert duplicates == 1
+    assert (tmp_path / "seen.json").read_bytes() == state_before
+
+
+def test_filter_new_with_counts_does_not_persist_unnotified_jobs(store):
+    job = _job("https://example.com/jobs/1")
+
+    assert store.filter_new_with_counts([job]) == ([job], 0, 0)
+    assert store.count == 0
+
+
 # ── mark_seen + persistence ───────────────────────────────────────────────────
 
 def test_mark_seen_persists_to_disk(tmp_path):

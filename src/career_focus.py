@@ -68,6 +68,8 @@ MAX_BYTES = 250_000
 class FocusReport:
     detail_requests: int = 0
     cache_hits: int = 0
+    detail_budget_exhausted: int = 0
+    description_fetch_failures: int = 0
     outcomes: Counter = field(default_factory=Counter)
 
 
@@ -226,6 +228,10 @@ def select_jobs(jobs: list[Job], job_filter: "JobFilter") -> tuple[list[Job], in
             elif report.detail_requests < DETAIL_LIMIT:
                 report.detail_requests += 1
                 description = cache[key] = _fetch_description(job)
+                if not description:
+                    report.description_fetch_failures += 1
+            else:
+                report.detail_budget_exhausted += 1
         if not description:
             report.outcomes["description_unavailable"] += 1
         enriched, reason = assess(job, description)

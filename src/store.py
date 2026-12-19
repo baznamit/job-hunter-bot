@@ -29,21 +29,45 @@ class SeenStore:
     # ── Public API ────────────────────────────────────────────────────────────
 
     def filter_new(self, jobs: list[Job]) -> list[Job]:
-        """Return unseen jobs once each, preserving input order."""
+        """Return unnotified jobs once each, preserving input order."""
+        new_jobs, _, _ = self.filter_new_with_counts(jobs)
+        return new_jobs
+
+    def filter_new_with_counts(
+        self,
+        jobs: list[Job],
+    ) -> tuple[list[Job], int, int]:
+        """Return unnotified unique jobs and skip counts without mutation.
+
+        Counts are (already notified, duplicate records). Jobs are marked
+        notified only by ``mark_seen`` after successful delivery.
+        """
         result = []
-        candidates = {
+        notified_keys = {
             hcltech_seen_key(url)
             for url in self._seen
         }
+        candidates = set(notified_keys)
+        encountered: set[str] = set()
+        already_notified = 0
+        duplicates = 0
 
         for job in jobs:
             key = self._key(job)
             if key in candidates:
+                if key in encountered:
+                    duplicates += 1
+                elif key in notified_keys:
+                    already_notified += 1
+                else:
+                    duplicates += 1
+                encountered.add(key)
                 continue
             candidates.add(key)
+            encountered.add(key)
             result.append(job)
 
-        return result
+        return result, already_notified, duplicates
 
     def contains_url(self, url: str) -> bool:
         """Return whether the canonical URL is already in seen history."""

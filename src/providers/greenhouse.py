@@ -18,7 +18,11 @@ class GreenhouseAdapter(ProviderAdapter):
     def _fetch_raw(self, company: Company) -> dict:
         board = company.provider.config.board
         url = _BASE_URL.format(board=board)
-        response = requests.get(url, timeout=_TIMEOUT)
+        response = requests.get(
+            url,
+            params={"content": "true"},
+            timeout=_TIMEOUT,
+        )
         self._check_response(response, company)
         return response.json()
 
@@ -55,6 +59,7 @@ class GreenhouseAdapter(ProviderAdapter):
                 url=item["absolute_url"],
                 posted_at=posted_at,
                 department=department,
+                description=item.get("content") or None,
             )
         except Exception:
             return None

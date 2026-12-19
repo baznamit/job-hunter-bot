@@ -161,6 +161,95 @@ def test_run_company_attaches_diagnostics_only_after_successful_fetch():
     assert failed_result.filter_diagnostics is None
 
 
+def test_run_company_skips_notified_jobs_before_career_focus(tmp_path):
+    company = SimpleNamespace(
+        id="acme",
+        name="Acme",
+        provider=SimpleNamespace(type=ProviderType.WORKDAY),
+    )
+    old = _job("Java Software Engineer", "Bengaluru, India")
+    old.description = "Java and Spring Boot. 4 years of experience."
+    old_duplicate = old.model_copy(deep=True)
+    new = _job("Java Software Engineer", "Bengaluru, India")
+    new.id = "new-job"
+    new.url = "https://example.com/new-job"
+    new_duplicate = new.model_copy(deep=True)
+    store = SeenStore(tmp_path / "seen.json")
+    store.mark_seen([old])
+
+    with (
+        patch(
+            "src.main._fetch_jobs_with_recovery",
+            return_value=([old, old_duplicate, new, new_duplicate], None),
+        ),
+        patch(
+            "src.career_focus._fetch_description",
+            return_value="Java, Angular, and Spring Boot. 4 years of experience.",
+        ) as fetch_description,
+    ):
+        result = _run_company(
+            company,
+            adapter=None,
+            job_filter=JobFilter(career_focus=True),
+            recovery_store=None,
+            recovery_settings={},
+            notified_store=store,
+        )
+
+    fetch_description.assert_called_once_with(new)
+    assert result.jobs_fetched == 4
+    assert result.jobs_skipped_notified == 1
+    assert result.duplicate_jobs_skipped == 2
+    assert result.jobs_assessed == 1
+    assert len(result.matching) == 1
+    assert result.filter_diagnostics is not None
+    assert store.filter_new([old]) == []
+    assert store.filter_new([new]) == [new]
+
+    # Model a successful notification: only then is the new posting added to
+    # the notified store. On the next run, both postings bypass enrichment.
+    store.mark_seen(result.matching)
+    with (
+        patch(
+            "src.main._fetch_jobs_with_recovery",
+            return_value=([old, old_duplicate, new, new_duplicate], None),
+        ),
+        patch("src.career_focus._fetch_description") as second_run_fetch,
+    ):
+        second_run = _run_company(
+            company,
+            adapter=None,
+            job_filter=JobFilter(career_focus=True),
+            recovery_store=None,
+            recovery_settings={},
+            notified_store=store,
+        )
+
+    second_run_fetch.assert_not_called()
+    assert second_run.jobs_fetched == 4
+    assert second_run.jobs_skipped_notified == 2
+    assert second_run.duplicate_jobs_skipped == 2
+    assert second_run.jobs_assessed == 0
+    assert second_run.matching == []
+
+
+def test_pipeline_summary_reports_early_skip_counts(capsys):
+    _print_company_stats(
+        SimpleNamespace(name="Acme"),
+        jobs_fetched=4,
+        direct_count=1,
+        promoted_count=0,
+        total_matching=1,
+        skipped_notified=1,
+        duplicate_skipped=2,
+        assessed=1,
+    )
+
+    output = capsys.readouterr().out
+    assert "4 fetched, 1 matching" in output
+    assert "notified_skipped=1 duplicates_skipped=2 assessed=1" in output
+
+
 def test_run_selection_summary_distinguishes_global_and_company_counts(tmp_path, capsys):
     from src.main import _print_selection_summary
 

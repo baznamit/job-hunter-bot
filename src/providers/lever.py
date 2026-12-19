@@ -35,6 +35,28 @@ class LeverAdapter(ProviderAdapter):
         try:
             categories = item.get("categories") or {}
 
+            description_parts = []
+            opening = item.get("openingPlain") or item.get("opening")
+            body = (
+                item.get("descriptionBodyPlain")
+                or item.get("descriptionPlain")
+                or item.get("descriptionBody")
+                or item.get("description")
+            )
+            if opening:
+                description_parts.append(str(opening))
+            if body:
+                description_parts.append(str(body))
+            for section in item.get("lists") or []:
+                if not isinstance(section, dict):
+                    continue
+                title = section.get("text")
+                content = section.get("content")
+                if title:
+                    description_parts.append(str(title))
+                if content:
+                    description_parts.append(str(content))
+
             location = categories.get("location") or "Unknown"
             if location == "Unknown" and item.get("workplaceType") == "remote":
                 location = "Remote"
@@ -56,6 +78,7 @@ class LeverAdapter(ProviderAdapter):
                 posted_at=posted_at,
                 department=department,
                 remote=item.get("workplaceType") == "remote",
+                description="\n".join(description_parts) or None,
             )
         except Exception:
             return None

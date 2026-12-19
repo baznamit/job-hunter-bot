@@ -819,7 +819,10 @@ def _process_jobs_for_company(jobs, job_filter) -> tuple[list[Job], int, int]:
         matching, direct, promoted, report = select_jobs(jobs, job_filter)
         if jobs:
             print(f"  [CAREER FOCUS] {jobs[0].company}: requests={report.detail_requests} "
-                  f"cache_hits={report.cache_hits} outcomes={dict(report.outcomes)}")
+                  f"cache_hits={report.cache_hits} "
+                  f"budget_exhausted={report.detail_budget_exhausted} "
+                  f"fetch_failures={report.description_fetch_failures} "
+                  f"outcomes={dict(report.outcomes)}")
         return matching, direct, promoted
 
     description_report = (
@@ -885,6 +888,9 @@ def _print_company_stats(
     filter_diagnostics: FilterDiagnostics | None = None,
     elapsed_seconds: float | None = None,
     provider: str | None = None,
+    skipped_notified: int = 0,
+    duplicate_skipped: int = 0,
+    assessed: int = 0,
 ) -> None:
     """Print one compact result line for a company."""
     if promoted_count:
@@ -909,6 +915,14 @@ def _print_company_stats(
             f"excluded={filter_diagnostics.excluded_keyword} "
             f"location={filter_diagnostics.location} "
             f"seniority={filter_diagnostics.seniority}"
+        )
+
+    if skipped_notified or duplicate_skipped or assessed:
+        summary += (
+            " | pipeline "
+            f"notified_skipped={skipped_notified} "
+            f"duplicates_skipped={duplicate_skipped} "
+            f"assessed={assessed}"
         )
 
     if elapsed_seconds is not None and provider is not None:
@@ -1025,6 +1039,7 @@ def _run_company(
     recovery_store: RecoveryStore,
     recovery_settings: dict,
     workday_policy: WorkdayRequestPolicy | None = None,
+    notified_store: SeenStore | None = None,
 ) -> CompanyRunResult:
     started = time.perf_counter()
     listing_completed = False
@@ -1063,12 +1078,22 @@ def _run_company(
             result.error = getattr(report, "error", None)
             return result
 
+        if notified_store is None:
+            candidates = jobs
+        else:
+            (
+                candidates,
+                result.jobs_skipped_notified,
+                result.duplicate_jobs_skipped,
+            ) = notified_store.filter_new_with_counts(jobs)
+        result.jobs_assessed = len(candidates)
+
         (
             matching,
             direct_count,
             promoted_count,
         ) = _process_jobs_for_company(
-            jobs,
+            candidates,
             job_filter,
         )
 
@@ -1080,7 +1105,7 @@ def _run_company(
             promoted_count
         )
         result.filter_diagnostics = job_filter.diagnose(
-            jobs,
+            candidates,
             sample_limit=2,
         )
 
@@ -1557,6 +1582,7 @@ def main() -> None:
                 recovery_store,
                 recovery_settings,
                 workday_policy,
+                store,
             ): company
             for company, adapter
             in companies
@@ -1606,6 +1632,9 @@ def main() -> None:
                 result.filter_diagnostics,
                 result.elapsed_seconds,
                 result.provider,
+                result.jobs_skipped_notified,
+                result.duplicate_jobs_skipped,
+                result.jobs_assessed,
             )
 
             if result.coverage_status == "partial":

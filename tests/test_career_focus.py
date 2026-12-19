@@ -59,6 +59,23 @@ def test_feed_description_and_detail_budget():
     assert len(matching) == 1
     assert fetch.call_count == report.detail_requests == DETAIL_LIMIT
     assert report.cache_hits == 1
+    assert report.detail_budget_exhausted == 9
+    assert report.description_fetch_failures == DETAIL_LIMIT
+
+
+def test_failed_description_fetch_leaves_unseen_job_retryable(tmp_path):
+    candidate = job("Software Development Engineer", index=77)
+    from src.store import SeenStore
+
+    store = SeenStore(tmp_path / "seen.json")
+    with patch("src.career_focus._fetch_description", return_value=None) as fetch:
+        matching, _, _, report = select_jobs([candidate], JobFilter(career_focus=True))
+
+    assert matching == []
+    assert report.description_fetch_failures == 1
+    assert report.detail_budget_exhausted == 0
+    assert store.filter_new([candidate]) == [candidate]
+    fetch.assert_called_once_with(candidate)
 
 
 def test_smartrecruiters_description_uses_public_posting_detail_api():
