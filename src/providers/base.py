@@ -20,6 +20,11 @@ class ProviderAdapter(ABC):
     - `_fetch_raw()` for provider-specific API calls
     - `parse()` for converting provider responses into Job objects
 
+    Adapters with expensive per-posting data may also implement
+    `fetch_job_inventory()` for lightweight listing records and
+    `enrich_jobs()` for details. The runner invokes enrichment only after
+    it has removed previously notified jobs.
+
     Common HTTP failure classification is handled here.
     """
 

@@ -202,8 +202,8 @@ def _fetch_description(job: Job) -> str | None:
         return None
 
 
-def select_jobs(jobs: list[Job], job_filter: "JobFilter") -> tuple[list[Job], int, int, FocusReport]:
-    report = FocusReport()
+def candidate_jobs(jobs: list[Job], job_filter: "JobFilter") -> list[Job]:
+    """Return ordered jobs that may need Career Focus description evidence."""
     candidates = [
         job for job in jobs
         if ROLE.search(job.title)
@@ -215,13 +215,24 @@ def select_jobs(jobs: list[Job], job_filter: "JobFilter") -> tuple[list[Job], in
         not ("Java" in _tags(job.title) and FULL_STACK.search(job.title)),
         not bool(_tags(job.title)),
     ))
+    return candidates
+
+
+def select_jobs(
+    jobs: list[Job],
+    job_filter: "JobFilter",
+    *,
+    fetch_missing_descriptions: bool = True,
+) -> tuple[list[Job], int, int, FocusReport]:
+    report = FocusReport()
+    candidates = candidate_jobs(jobs, job_filter)
     cache: dict[str, str | None] = {}
     matching = []
     direct = 0
     for job in candidates:
         key = str(job.url)
         description = job.description
-        if not description:
+        if not description and fetch_missing_descriptions:
             if key in cache:
                 report.cache_hits += 1
                 description = cache[key]

@@ -29,7 +29,7 @@ from models.company import ProviderType
 from research.discovery import discover_provider
 from research.loader import load_registry
 from research.validator import validate_candidate
-from src.career_focus import select_jobs
+from src.career_focus import candidate_jobs, select_jobs
 from src.description_diagnostics import (
     DescriptionPromotionReport,
     classify_workday_candidate_title,
@@ -591,6 +591,18 @@ def _build_message(
     return batches[0].message
 
 
+def _fetch_adapter_inventory(adapter, company) -> list[Job]:
+    """Use a provider's lightweight inventory hook when it defines one."""
+    inventory_method = getattr(
+        type(adapter),
+        "fetch_job_inventory",
+        None,
+    )
+    if callable(inventory_method):
+        return inventory_method(adapter, company)
+    return adapter.fetch_jobs(company)
+
+
 def _fetch_jobs_with_recovery(
     company,
     adapter,
@@ -647,7 +659,7 @@ def _fetch_jobs_with_recovery(
         ):
             jobs, report = adapter.fetch_jobs_with_report(company)
         else:
-            jobs = adapter.fetch_jobs(company)
+            jobs = _fetch_adapter_inventory(adapter, company)
             report = SimpleNamespace(
                 coverage_status="complete",
                 listing_status="complete",
@@ -783,7 +795,7 @@ def _recover_and_retry_fetch(
         return None
 
     try:
-        jobs = recovered_adapter.fetch_jobs(recovered_company)
+        jobs = _fetch_adapter_inventory(recovered_adapter, recovered_company)
         print(
             f"  [RECOVERED] {company.name}: jobs fetched using "
             f"{recovered_company.provider.type.value}",
@@ -813,10 +825,19 @@ def _recover_and_retry_fetch(
         return None
 
 
-def _process_jobs_for_company(jobs, job_filter) -> tuple[list[Job], int, int]:
+def _process_jobs_for_company(
+    jobs,
+    job_filter,
+    *,
+    fetch_missing_descriptions: bool = True,
+) -> tuple[list[Job], int, int]:
     """Filter and promote jobs, returning matching jobs and counts."""
     if job_filter.career_focus is True:
-        matching, direct, promoted, report = select_jobs(jobs, job_filter)
+        matching, direct, promoted, report = select_jobs(
+            jobs,
+            job_filter,
+            fetch_missing_descriptions=fetch_missing_descriptions,
+        )
         if jobs:
             print(f"  [CAREER FOCUS] {jobs[0].company}: requests={report.detail_requests} "
                   f"cache_hits={report.cache_hits} "
@@ -1088,6 +1109,35 @@ def _run_company(
             ) = notified_store.filter_new_with_counts(jobs)
         result.jobs_assessed = len(candidates)
 
+        enrich_method = getattr(type(adapter), "enrich_jobs", None)
+        uses_provider_enrichment = False
+        if candidates and callable(enrich_method):
+            enrichment_candidates = (
+                candidate_jobs(candidates, job_filter)
+                if job_filter.career_focus
+                else []
+            )
+            if enrichment_candidates:
+                enriched = enrich_method(
+                    adapter,
+                    enrichment_candidates,
+                    company,
+                )
+                uses_provider_enrichment = True
+            else:
+                enriched = []
+            descriptions_by_url = {
+                str(job.url): job.description
+                for job in enriched
+                if job.description
+            }
+            candidates = [
+                job.model_copy(update={"description": descriptions_by_url[str(job.url)]})
+                if str(job.url) in descriptions_by_url
+                else job
+                for job in candidates
+            ]
+
         (
             matching,
             direct_count,
@@ -1095,6 +1145,7 @@ def _run_company(
         ) = _process_jobs_for_company(
             candidates,
             job_filter,
+            fetch_missing_descriptions=not uses_provider_enrichment,
         )
 
         result.matching = matching

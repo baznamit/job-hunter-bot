@@ -10,6 +10,7 @@ from src.main import (
     _record_selection_diagnostics,
     _run_company,
 )
+from src.providers.greenhouse import GreenhouseAdapter
 from src.run_result import CompanyRunResult
 from src.store import SeenStore
 
@@ -231,6 +232,87 @@ def test_run_company_skips_notified_jobs_before_career_focus(tmp_path):
     assert second_run.duplicate_jobs_skipped == 2
     assert second_run.jobs_assessed == 0
     assert second_run.matching == []
+
+
+def test_provider_enrichment_hook_receives_only_unnotified_jobs(tmp_path):
+    company = SimpleNamespace(
+        id="acme",
+        name="Acme",
+        provider=SimpleNamespace(type=ProviderType.GREENHOUSE),
+    )
+    seen = _job("Previously Notified Engineer", "Mumbai")
+    unseen = _job("New Engineer", "Mumbai")
+    unseen.url = "https://example.com/new"
+    store = SeenStore(tmp_path / "seen.json")
+    store.mark_seen([seen])
+
+    with (
+        patch(
+            "src.main._fetch_jobs_with_recovery",
+            return_value=([seen, unseen], None),
+        ),
+        patch.object(
+            GreenhouseAdapter,
+            "_fetch_job_description",
+            side_effect=lambda job, _company: (
+                "Java, Angular, and Spring Boot. 4 years of experience."
+                if job.url == unseen.url
+                else pytest.fail("notified job description was fetched")
+            ),
+        ) as fetch_description,
+    ):
+        result = _run_company(
+            company,
+            adapter=GreenhouseAdapter(),
+            job_filter=JobFilter(career_focus=True),
+            recovery_store=None,
+            recovery_settings={},
+            notified_store=store,
+        )
+
+    assert result.jobs_skipped_notified == 1
+    assert result.jobs_assessed == 1
+    assert len(result.matching) == 1
+    fetch_description.assert_called_once()
+
+
+def test_greenhouse_detail_failure_is_not_retried_as_page_scrape(tmp_path):
+    company = SimpleNamespace(
+        id="acme",
+        name="Acme",
+        provider=SimpleNamespace(type=ProviderType.GREENHOUSE),
+    )
+    unseen = _job("Software Development Engineer", "Mumbai")
+    store = SeenStore(tmp_path / "seen.json")
+
+    with (
+        patch(
+            "src.main._fetch_jobs_with_recovery",
+            return_value=([unseen], None),
+        ),
+        patch.object(
+            GreenhouseAdapter,
+            "_fetch_job_description",
+            return_value=None,
+        ) as greenhouse_fetch,
+        patch(
+            "src.career_focus._fetch_description",
+        ) as generic_fetch,
+    ):
+        result = _run_company(
+            company,
+            adapter=GreenhouseAdapter(),
+            job_filter=JobFilter(career_focus=True),
+            recovery_store=None,
+            recovery_settings={},
+            notified_store=store,
+        )
+
+    greenhouse_fetch.assert_called_once()
+    generic_fetch.assert_not_called()
+    assert result.success
+    assert result.matching == []
+    assert store.filter_new([unseen]) == [unseen]
 
 
 def test_pipeline_summary_reports_early_skip_counts(capsys):

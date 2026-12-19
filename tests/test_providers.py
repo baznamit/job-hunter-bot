@@ -81,13 +81,34 @@ def test_greenhouse_preserves_feed_description():
 
 
 @patch("src.providers.greenhouse.requests.get")
-def test_greenhouse_requests_job_content(mock_get):
+def test_greenhouse_listing_omits_job_content(mock_get):
     response = mock_get.return_value
     response.status_code = 200
     response.json.return_value = {"jobs": []}
     GreenhouseAdapter()._fetch_raw(_company(ProviderType.GREENHOUSE, board="postman"))
 
-    assert mock_get.call_args.kwargs["params"] == {"content": "true"}
+    assert "params" not in mock_get.call_args.kwargs
+
+
+@patch("src.providers.greenhouse.requests.get")
+def test_greenhouse_fetches_detail_description_for_requested_job(mock_get):
+    response = mock_get.return_value
+    response.status_code = 200
+    response.json.return_value = {"content": "Java Spring Boot role description."}
+    company = _company(ProviderType.GREENHOUSE, board="postman")
+    job = Job(
+        id="7865432",
+        title="Backend Engineer",
+        company="Test Co",
+        location="Bengaluru",
+        url="https://boards.greenhouse.io/postman/jobs/7865432",
+    )
+
+    description = GreenhouseAdapter()._fetch_job_description(job, company)
+
+    assert description == "Java Spring Boot role description."
+    assert mock_get.call_args.args[0].endswith("/jobs/7865432")
+    assert "params" not in mock_get.call_args.kwargs
 
 
 def test_greenhouse_null_location_defaults_to_unknown():
