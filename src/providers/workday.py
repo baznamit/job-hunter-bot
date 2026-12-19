@@ -79,6 +79,7 @@ class WorkdayCandidateAccounting:
     attempted: int = 0
     resolved: int = 0
     failed: int = 0
+    skipped: int = 0
     detail_attempts: int = 0
     retries: int = 0
     unstarted: int = 0
@@ -941,6 +942,11 @@ class WorkdayAdapter(ProviderAdapter):
                     )
                     category = "unknown"
                 candidate_accounting[category].candidates += 1
+                if category == "selection_inert":
+                    # Location resolution cannot change a title that is
+                    # ineligible for both direct selection and promotion.
+                    candidate_accounting[category].skipped += 1
+                    continue
             candidates.append((posting, board, category))
 
         report.enrichment_candidates = len(candidates)
@@ -1084,7 +1090,9 @@ class WorkdayAdapter(ProviderAdapter):
         report.deferred = deferred_before_attempt + deferred_after_attempt
         for accounting in candidate_accounting.values():
             accounting.unstarted = (
-                accounting.candidates - accounting.attempted
+                accounting.candidates
+                - accounting.attempted
+                - accounting.skipped
             )
         report.potentially_avoidable_detail_attempts = (
             candidate_accounting["selection_inert"].detail_attempts
@@ -1122,6 +1130,7 @@ class WorkdayAdapter(ProviderAdapter):
                     f"attempted={accounting.attempted} "
                     f"resolved={accounting.resolved} "
                     f"failed={accounting.failed} "
+                    f"skipped={accounting.skipped} "
                     f"detail_attempts={accounting.detail_attempts} "
                     f"retries={accounting.retries} "
                     f"unstarted={accounting.unstarted}]"
@@ -1267,6 +1276,7 @@ class WorkdayAdapter(ProviderAdapter):
             merged.attempted += accounting.attempted
             merged.resolved += accounting.resolved
             merged.failed += accounting.failed
+            merged.skipped += accounting.skipped
             merged.detail_attempts += accounting.detail_attempts
             merged.retries += accounting.retries
             merged.unstarted += accounting.unstarted

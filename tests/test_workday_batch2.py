@@ -385,14 +385,14 @@ def test_candidate_accounting_reconciles_without_changing_order(capsys):
             )
 
     assert [posting["externalPath"] for posting in postings] == original_order
-    assert report.enrichment_candidates == 4
+    assert report.enrichment_candidates == 3
     assert report.enrichment_attempted == 3
-    assert report.enrichment_resolved == 2
-    assert report.enrichment_unresolved == 1
-    assert report.enrichment_unstarted == 1
+    assert report.enrichment_resolved == 3
+    assert report.enrichment_unresolved == 0
+    assert report.enrichment_unstarted == 0
     assert report.http_attempts == 4
     assert report.http_retries == 1
-    assert report.potentially_avoidable_detail_attempts == 1
+    assert report.potentially_avoidable_detail_attempts == 0
 
     accounting = report.candidate_accounting
     assert accounting["direct_title_possible"].candidates == 1
@@ -403,11 +403,12 @@ def test_candidate_accounting_reconciles_without_changing_order(capsys):
         accounting["description_promotion_possible"].resolved
         == 1
     )
-    assert accounting["selection_inert"].failed == 1
-    assert accounting["unknown"].unstarted == 1
+    assert accounting["selection_inert"].skipped == 1
+    assert accounting["selection_inert"].failed == 0
+    assert accounting["unknown"].attempted == 1
     assert sum(item.candidates for item in accounting.values()) == 4
     assert all(
-        item.candidates == item.attempted + item.unstarted
+        item.candidates == item.attempted + item.skipped + item.unstarted
         for item in accounting.values()
     )
     assert all(
@@ -417,7 +418,8 @@ def test_candidate_accounting_reconciles_without_changing_order(capsys):
 
     output = capsys.readouterr().out
     assert "[WORKDAY] CANDIDATE_ACCOUNTING" in output
-    assert "potentially_avoidable_detail_attempts=1" in output
+    assert "skipped=1" in output
+    assert "potentially_avoidable_detail_attempts=0" in output
     for sensitive in (
         "Java Software Engineer",
         "Computer Scientist II",
@@ -553,17 +555,13 @@ def test_candidate_accounting_preserves_enrichment_behavior():
         return {
             "request_count": request.call_count,
             "elapsed": now[0],
-            "postings": postings,
-            "jobs": [
-                job.model_dump(mode="json")
-                for job in jobs
-            ],
             "matching": [
                 job.model_dump(mode="json")
                 for job in matching
             ],
             "direct": direct,
             "promoted": promoted,
+            "enrichment_candidates": report.enrichment_candidates,
             "enrichment": (
                 report.enrichment_candidates,
                 report.enrichment_attempted,
@@ -587,7 +585,14 @@ def test_candidate_accounting_preserves_enrichment_behavior():
         )
     )
 
-    assert accounted == baseline
+    assert accounted["matching"] == baseline["matching"]
+    assert accounted["direct"] == baseline["direct"]
+    assert accounted["promoted"] == baseline["promoted"]
+    assert accounted["request_count"] == baseline["request_count"] - 1
+    assert accounted["elapsed"] < baseline["elapsed"]
+    assert accounted["enrichment_candidates"] == (
+        baseline["enrichment_candidates"] - 1
+    )
 
 
 def test_candidate_accounting_error_does_not_change_enrichment(capsys):
