@@ -20,6 +20,7 @@ on:
         default: smartrecruiters
         options:
           - smartrecruiters
+          - higher
 
 jobs:
   build:
@@ -55,7 +56,7 @@ jobs:
       - name: Run Tests
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            python -m pytest tests/test_providers.py -k smartrecruiters -q
+            python -m pytest tests/test_providers.py -k "${{ inputs.test_scope }}" -q
           else
             python -m pytest -q
           fi

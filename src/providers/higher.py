@@ -153,15 +153,35 @@ class HigherAdapter(ProviderAdapter):
                 "totalCount"
             )
 
-            if (
-                isinstance(reported_total, int)
-                and reported_total >= 0
+            if reported_total is not None and (
+                isinstance(reported_total, bool)
+                or not isinstance(reported_total, int)
+                or reported_total < 0
             ):
+                raise RuntimeError(
+                    f"{company.name}: Higher returned invalid totalCount"
+                )
+            if reported_total is not None:
+                if total is not None and reported_total != total:
+                    raise RuntimeError(
+                        f"{company.name}: Higher totalCount changed during "
+                        f"pagination ({total} -> {reported_total})"
+                    )
                 total = reported_total
 
             items = role_search.get("items") or []
 
+            if not isinstance(items, list):
+                raise RuntimeError(
+                    f"{company.name}: Higher items is not a list"
+                )
+
             if not items:
+                if total is not None and len(all_jobs) < total:
+                    raise RuntimeError(
+                        f"{company.name}: Higher pagination ended early "
+                        f"({len(all_jobs)}/{total})"
+                    )
                 break
 
             new_count = 0
@@ -187,18 +207,13 @@ class HigherAdapter(ProviderAdapter):
                     f"stalled at page {page_number}"
                 )
 
-            consumed = (
-                (page_number + 1)
-                * _PAGE_SIZE
-            )
-
             if (
                 total is not None
-                and consumed >= total
+                and len(all_jobs) >= total
             ):
                 break
 
-            if len(items) < _PAGE_SIZE:
+            if total is None and len(items) < _PAGE_SIZE:
                 break
 
         else:

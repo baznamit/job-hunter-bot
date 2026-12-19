@@ -1210,3 +1210,47 @@ def test_higher_uses_external_source_for_public_url():
     assert str(job.url) == (
         "https://higher.gs.com/roles/168761"
     )
+
+
+@patch("src.providers.higher.requests.post")
+def test_higher_continues_after_short_page_until_total(mock_post):
+    company = _company(
+        ProviderType.HIGHER,
+        graphql_url="https://api-higher.gs.com/graphql",
+        public_base_url="https://higher.gs.com",
+    )
+    make_response = lambda items: Mock(
+        status_code=200,
+        json=Mock(return_value={"data": {"roleSearch": {
+            "totalCount": 30, "items": items,
+        }}}),
+    )
+    mock_post.side_effect = [
+        make_response([{"roleId": str(i)} for i in range(10)]),
+        make_response([{"roleId": str(i)} for i in range(10, 15)]),
+        make_response([{"roleId": str(i)} for i in range(15, 30)]),
+    ]
+
+    raw = HigherAdapter()._fetch_raw(company)
+
+    assert len(raw["items"]) == 30
+    assert [call.kwargs["json"]["variables"]["searchQueryInput"]["page"]["pageNumber"]
+            for call in mock_post.call_args_list] == [0, 1, 2]
+
+
+@patch("src.providers.higher.requests.post")
+def test_higher_empty_page_before_total_fails(mock_post):
+    company = _company(
+        ProviderType.HIGHER,
+        graphql_url="https://api-higher.gs.com/graphql",
+        public_base_url="https://higher.gs.com",
+    )
+    mock_post.return_value = Mock(
+        status_code=200,
+        json=Mock(return_value={"data": {"roleSearch": {
+            "totalCount": 1, "items": [],
+        }}}),
+    )
+
+    with pytest.raises(RuntimeError, match="ended early"):
+        HigherAdapter()._fetch_raw(company)
