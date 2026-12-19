@@ -2,6 +2,7 @@ from unittest.mock import patch
 from threading import Barrier
 
 import requests
+import pytest
 
 from models import Job
 from models.company import (
@@ -884,3 +885,30 @@ def test_scoped_pagination_stops_after_short_page(mock_fetch_html):
     ]
 
     assert mock_fetch_html.call_count == 2
+
+
+@patch.object(SuccessFactorsAdapter, "_fetch_html")
+def test_first_listing_page_without_links_or_empty_marker_fails(mock_fetch_html):
+    company = _company(
+        ProviderType.SUCCESSFACTORS,
+        base_url="https://example.com",
+        listing_path="/go/jobs/",
+    )
+    mock_fetch_html.return_value = "<html><body>Unexpected login page</body></html>"
+
+    with pytest.raises(RuntimeError, match="no job links"):
+        SuccessFactorsAdapter()._fetch_raw(company)
+
+
+@patch.object(SuccessFactorsAdapter, "_fetch_html")
+def test_explicit_successfactors_empty_state_is_valid(mock_fetch_html):
+    company = _company(
+        ProviderType.SUCCESSFACTORS,
+        base_url="https://example.com",
+        listing_path="/go/jobs/",
+    )
+    mock_fetch_html.return_value = (
+        "<html><body>No jobs found</body></html>"
+    )
+
+    assert SuccessFactorsAdapter()._fetch_raw(company) == []

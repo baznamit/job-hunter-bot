@@ -116,3 +116,47 @@ def test_parse_uses_location_fallback():
     )
 
     assert jobs[0].location == "Mumbai"
+from unittest.mock import patch
+
+import pytest
+
+
+
+def _hit(identifier: int) -> dict:
+    return {"objectID": str(identifier), "title": "Engineer"}
+
+
+@patch.object(AlgoliaAdapter, "_fetch_page")
+def test_fetch_raw_rejects_empty_page_before_nbpages(mock_page):
+    mock_page.side_effect = [
+        {"hits": [_hit(1)], "nbPages": 3},
+        {"hits": [_hit(2)], "nbPages": 3},
+        {"hits": [], "nbPages": 3},
+    ]
+
+    with pytest.raises(RuntimeError, match="empty page before completion"):
+        AlgoliaAdapter()._fetch_raw(_company())
+
+
+@patch.object(AlgoliaAdapter, "_fetch_page")
+def test_fetch_raw_rejects_repeated_page_before_nbpages(mock_page):
+    mock_page.side_effect = [
+        {"hits": [_hit(1)], "nbPages": 3},
+        {"hits": [_hit(1)], "nbPages": 3},
+    ]
+
+    with pytest.raises(RuntimeError, match="made no progress"):
+        AlgoliaAdapter()._fetch_raw(_company())
+
+
+@patch.object(AlgoliaAdapter, "_fetch_page")
+def test_fetch_raw_accepts_empty_final_page_and_zero_results(mock_page):
+    mock_page.side_effect = [
+        {"hits": [_hit(1)], "nbPages": 1},
+    ]
+    assert AlgoliaAdapter()._fetch_raw(_company()) == [_hit(1)]
+
+    mock_page.reset_mock()
+    mock_page.side_effect = None
+    mock_page.return_value = {"hits": [], "nbPages": 0}
+    assert AlgoliaAdapter()._fetch_raw(_company()) == []

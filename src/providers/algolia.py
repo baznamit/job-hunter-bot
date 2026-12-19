@@ -124,17 +124,43 @@ class AlgoliaAdapter(ProviderAdapter):
             )
 
             if not result:
+                if total_pages is not None and page < total_pages:
+                    raise RuntimeError(
+                        f"{company.name}: Algolia pagination ended early "
+                        f"at page {page}/{total_pages}"
+                    )
+                if page == 0:
+                    raise RuntimeError(
+                        f"{company.name}: Algolia returned no first-page result"
+                    )
                 break
 
             hits = result.get("hits") or []
 
-            if not hits:
-                break
-
-            if total_pages is None:
-                total_pages = result.get(
-                    "nbPages"
+            reported_pages = result.get("nbPages")
+            if reported_pages is not None and (
+                isinstance(reported_pages, bool)
+                or not isinstance(reported_pages, int)
+                or reported_pages < 0
+            ):
+                raise RuntimeError(
+                    f"{company.name}: Algolia returned invalid nbPages"
                 )
+            if reported_pages is not None:
+                if total_pages is not None and reported_pages != total_pages:
+                    raise RuntimeError(
+                        f"{company.name}: Algolia nbPages changed during "
+                        f"pagination ({total_pages} -> {reported_pages})"
+                    )
+                total_pages = reported_pages
+
+            if not hits:
+                if total_pages is not None and page < total_pages:
+                    raise RuntimeError(
+                        f"{company.name}: Algolia returned an empty page "
+                        f"before completion ({page + 1}/{total_pages})"
+                    )
+                break
 
             new_hits = []
 
@@ -155,6 +181,11 @@ class AlgoliaAdapter(ProviderAdapter):
                 new_hits.append(hit)
 
             if not new_hits:
+                if total_pages is not None and page + 1 < total_pages:
+                    raise RuntimeError(
+                        f"{company.name}: Algolia pagination made no "
+                        f"progress at page {page} of {total_pages}"
+                    )
                 break
 
             all_hits.extend(new_hits)

@@ -710,6 +710,23 @@ class SuccessFactorsAdapter(ProviderAdapter):
             )
 
             if not urls:
+                if page_number == 0:
+                    page_text = BeautifulSoup(
+                        page_html, "html.parser"
+                    ).get_text(" ", strip=True).casefold()
+                    explicit_empty_markers = (
+                        "no jobs found",
+                        "no jobs currently",
+                        "no results found",
+                        "no results to display",
+                    )
+                    if any(marker in page_text for marker in explicit_empty_markers):
+                        break
+                    raise RuntimeError(
+                        f"{company.name}: SuccessFactors first listing page "
+                        "contained no job links and no explicit empty-state "
+                        "marker; refusing to report a complete inventory"
+                    )
                 break
 
             signature = tuple(urls)
