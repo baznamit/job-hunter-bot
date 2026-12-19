@@ -90,6 +90,19 @@ def test_greenhouse_listing_omits_job_content(mock_get):
     assert "params" not in mock_get.call_args.kwargs
 
 
+@patch.object(GreenhouseAdapter, "_fetch_raw", return_value={"jobs": []})
+def test_greenhouse_inventory_accepts_notified_url_predicate(mock_fetch_raw):
+    company = _company(ProviderType.GREENHOUSE, board="postman")
+
+    jobs = GreenhouseAdapter().fetch_job_inventory(
+        company,
+        is_notified_url=lambda _url: True,
+    )
+
+    assert jobs == []
+    mock_fetch_raw.assert_called_once_with(company)
+
+
 @patch("src.providers.greenhouse.requests.get")
 def test_greenhouse_fetches_detail_description_for_requested_job(mock_get):
     response = mock_get.return_value

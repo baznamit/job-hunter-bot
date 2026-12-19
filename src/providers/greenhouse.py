@@ -24,7 +24,12 @@ class GreenhouseAdapter(ProviderAdapter):
         self._check_response(response, company)
         return response.json()
 
-    def fetch_job_inventory(self, company: Company) -> list[Job]:
+    def fetch_job_inventory(
+        self,
+        company: Company,
+        *,
+        is_notified_url=None,
+    ) -> list[Job]:
         """Fetch lightweight listing records before notified-state filtering."""
         return self.parse(self._fetch_raw(company), company)
 
