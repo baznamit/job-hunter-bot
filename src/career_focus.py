@@ -11,6 +11,7 @@ import requests
 
 from models import Job
 from src.description_diagnostics import _strip_html
+from src.detail_queue import CompanyDetailQueue
 
 if TYPE_CHECKING:
     from src.filters import JobFilter
@@ -69,6 +70,7 @@ class FocusReport:
     detail_requests: int = 0
     cache_hits: int = 0
     detail_budget_exhausted: int = 0
+    detail_cooldown: int = 0
     description_fetch_failures: int = 0
     outcomes: Counter = field(default_factory=Counter)
 
@@ -259,29 +261,48 @@ def select_jobs(
     job_filter: "JobFilter",
     *,
     fetch_missing_descriptions: bool = True,
+    detail_queue: CompanyDetailQueue | None = None,
 ) -> tuple[list[Job], int, int, FocusReport]:
     report = FocusReport()
     candidates = candidate_jobs(jobs, job_filter)
+    scheduled = (
+        detail_queue.select([str(job.url) for job in candidates if not job.description], DETAIL_LIMIT)
+        if detail_queue is not None and fetch_missing_descriptions else None
+    )
     cache: dict[str, str | None] = {}
     matching = []
     direct = 0
     for job in candidates:
         key = str(job.url)
         description = job.description
+        fetched_now = False
         if not description and fetch_missing_descriptions:
             if key in cache:
                 report.cache_hits += 1
                 description = cache[key]
-            elif report.detail_requests < DETAIL_LIMIT:
+            elif (key in scheduled if scheduled is not None else report.detail_requests < DETAIL_LIMIT):
                 report.detail_requests += 1
                 description = cache[key] = _fetch_description(job)
+                fetched_now = True
                 if not description:
                     report.description_fetch_failures += 1
+            elif detail_queue is not None and detail_queue.cooling_down(key):
+                report.detail_cooldown += 1
             else:
                 report.detail_budget_exhausted += 1
         if not description:
             report.outcomes["description_unavailable"] += 1
         enriched, reason = assess(job, description)
+        if detail_queue is not None:
+            if fetched_now:
+                detail_queue.record(
+                    key,
+                    fetched=bool(description),
+                    over_limit=reason == "over_5",
+                    matched=enriched is not None,
+                )
+            if not description and detail_queue.recent_over_limit(key):
+                enriched, reason = None, "over_5"
         report.outcomes[reason] += 1
         if enriched is not None:
             matching.append(enriched)

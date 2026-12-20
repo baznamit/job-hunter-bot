@@ -30,6 +30,7 @@ from research.discovery import discover_provider
 from research.loader import load_registry
 from research.validator import validate_candidate
 from src.career_focus import candidate_jobs, select_jobs
+from src.detail_queue import CompanyDetailQueue, DetailQueue
 from src.description_diagnostics import (
     DescriptionPromotionReport,
     classify_workday_candidate_title,
@@ -864,6 +865,7 @@ def _process_jobs_for_company(
     job_filter,
     *,
     fetch_missing_descriptions: bool = True,
+    detail_queue: CompanyDetailQueue | None = None,
 ) -> tuple[list[Job], int, int]:
     """Filter and promote jobs, returning matching jobs and counts."""
     if job_filter.career_focus is True:
@@ -871,13 +873,14 @@ def _process_jobs_for_company(
             jobs,
             job_filter,
             fetch_missing_descriptions=fetch_missing_descriptions,
+            detail_queue=detail_queue,
         )
         if jobs:
             print(f"  [CAREER FOCUS] {jobs[0].company}: requests={report.detail_requests} "
                   f"cache_hits={report.cache_hits} "
                   f"budget_exhausted={report.detail_budget_exhausted} "
                   f"fetch_failures={report.description_fetch_failures} "
-                  f"outcomes={dict(report.outcomes)}")
+                  f"outcomes={dict(report.outcomes)} cooldown={report.detail_cooldown}")
         return matching, direct, promoted
 
     description_report = (
@@ -1095,6 +1098,7 @@ def _run_company(
     recovery_settings: dict,
     workday_policy: WorkdayRequestPolicy | None = None,
     notified_store: SeenStore | None = None,
+    detail_queue: CompanyDetailQueue | None = None,
 ) -> CompanyRunResult:
     started = time.perf_counter()
     listing_completed = False
@@ -1194,6 +1198,7 @@ def _run_company(
             candidates,
             job_filter,
             fetch_missing_descriptions=not uses_provider_enrichment,
+            detail_queue=detail_queue,
         )
 
         result.matching = matching
@@ -1612,6 +1617,7 @@ def main() -> None:
         _RECOVERY_FILE
     )
 
+    detail_queue = DetailQueue(_SEEN_FILE.with_name("detail_queue.json"))
     notifier = TelegramNotifier()
 
     recovery_settings = settings.get(
@@ -1682,6 +1688,7 @@ def main() -> None:
                 recovery_settings,
                 workday_policy,
                 store,
+                detail_queue.company(company.id),
             ): company
             for company, adapter
             in companies
@@ -1744,6 +1751,8 @@ def main() -> None:
                     f"unresolved={result.enrichment_unresolved} "
                     f"unstarted={result.enrichment_unstarted}"
                 )
+
+    detail_queue.save()
 
     order = {
         company.id: index

@@ -133,3 +133,49 @@ def test_smartrecruiters_description_uses_public_posting_detail_api():
         "https://api.smartrecruiters.com/v1/companies/"
         "Sutherland/postings/744000167593609"
     )
+
+
+def test_detail_queue_retries_deferred_job_after_restart(tmp_path, monkeypatch):
+    from src.detail_queue import DetailQueue
+
+    candidates = [job(index=i) for i in range(6)]
+    state = tmp_path / "details.json"
+    monkeypatch.setattr("src.detail_queue.time", lambda: 100)
+    queue = DetailQueue(state)
+    with patch("src.career_focus._fetch_description", return_value=None) as fetch:
+        select_jobs(candidates, JobFilter(), detail_queue=queue.company("example"))
+    assert fetch.call_count == 5
+    queue.save()
+
+    monkeypatch.setattr("src.detail_queue.time", lambda: 3700)
+    queue = DetailQueue(state)
+    with patch(
+        "src.career_focus._fetch_description",
+        side_effect=lambda candidate: "Java and React" if candidate.id == "5" else None,
+    ) as fetch:
+        matched, _, _, _ = select_jobs(
+            candidates, JobFilter(), detail_queue=queue.company("example")
+        )
+    assert {call.args[0].id for call in fetch.call_args_list} == {"0", "1", "2", "3", "5"}
+    assert [candidate.id for candidate in matched] == ["5"]
+
+
+def test_detail_queue_does_not_promote_known_over_limit_role(tmp_path, monkeypatch):
+    from src.detail_queue import DetailQueue
+
+    candidate = job("Java Developer")
+    state = tmp_path / "details.json"
+    monkeypatch.setattr("src.detail_queue.time", lambda: 100)
+    queue = DetailQueue(state)
+    with patch("src.career_focus._fetch_description", return_value="8 years of experience"):
+        matched, _, _, _ = select_jobs([candidate], JobFilter(), detail_queue=queue.company("a"))
+    assert not matched
+    queue.save()
+
+    monkeypatch.setattr("src.detail_queue.time", lambda: 3700)
+    queue = DetailQueue(state)
+    with patch("src.career_focus._fetch_description") as fetch:
+        matched, _, _, report = select_jobs([candidate], JobFilter(), detail_queue=queue.company("a"))
+    fetch.assert_not_called()
+    assert not matched
+    assert report.outcomes["over_5"] == 1

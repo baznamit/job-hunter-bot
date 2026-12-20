@@ -21,10 +21,21 @@ on:
           - phenom-check
           - description-check
           - infosys-evidence
+          - detail-queue
           - legacy
+
+      queue_phase:
+        description: "Detail queue phase"
+        type: choice
+        default: seed
+        options: [seed, recover, repeat]
+      prior_run:
+        description: "Predecessor run ID for recover and repeat"
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   probe:
@@ -53,9 +64,20 @@ jobs:
       # - name: Validate Deloitte and Wissen pre-activation identities
       #   run: python -u -m research.new_company_stage4_probe
 
+      - name: Restore isolated queue and notification state
+        if: inputs.probe == 'detail-queue' && inputs.queue_phase != 'seed'
+        uses: actions/download-artifact@v4
+        with:
+          name: detail-queue-probe-state
+          path: ${{ runner.temp }}/detail-queue-probe
+          run-id: ${{ inputs.prior_run }}
+          github-token: ${{ github.token }}
+
       - name: Run selected ATS research probe
         env:
           PROBE_MODE: ${{ inputs.probe }}
+          QUEUE_PROBE_PHASE: ${{ inputs.queue_phase }}
+          QUEUE_PROBE_STATE: ${{ runner.temp }}/detail-queue-probe
         run: |
           case "$PROBE_MODE" in
             new-companies)
@@ -94,6 +116,9 @@ jobs:
             description-check)
               python -u -m research.description_probe
               ;;
+            detail-queue)
+              python -u -m research.detail_queue_probe
+              ;;
             legacy)
               python -u -m research.company_probe
               ;;
@@ -102,3 +127,12 @@ jobs:
               exit 1
               ;;
           esac
+
+
+      - name: Save isolated queue and notification state
+        if: inputs.probe == 'detail-queue'
+        uses: actions/upload-artifact@v4
+        with:
+          name: detail-queue-probe-state
+          path: ${{ runner.temp }}/detail-queue-probe
+          retention-days: 3

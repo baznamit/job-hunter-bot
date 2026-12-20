@@ -1,0 +1,101 @@
+"""Exercise the production runner using isolated state and an actual Workday detail."""
+
+import os
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from models import Job
+from src.career_focus import DETAIL_LIMIT, _fetch_description
+from src.detail_queue import DetailQueue
+from src.filters import JobFilter
+from src.main import _run_company, _send_notifications, _settings
+from research.loader import load_registry
+from src.store import SeenStore
+
+LIVE_ID = "10132053"
+LIVE_URL = (
+    "https://genmills.wd1.myworkdayjobs.com/en-US/GMI_External_Careers/job/"
+    "Powai-Mumbai-MH/Infrastructure-Engineer-II---Integration_10132053"
+)
+RECOVERABLE = {LIVE_ID, "fixture-recoverable"}
+
+
+def main():
+    phase = os.environ["QUEUE_PROBE_PHASE"]
+    state = Path(os.environ["QUEUE_PROBE_STATE"])
+    state.mkdir(parents=True, exist_ok=True)
+    queue_file, seen_file = state / "queue.json", state / "seen.json"
+    if phase == "seed":
+        assert not queue_file.exists() and not seen_file.exists()
+        seen_file.write_text('{"seen": []}\n')
+    else:
+        assert queue_file.is_file() and seen_file.is_file()
+
+    company = next(c for c in load_registry().companies if c.id == "generalmills")
+    blockers = [
+        Job(id=f"blocker-{i}", title="Software Engineer", location="Mumbai",
+            company=company.name, url=f"https://example.com/blocker-{i}")
+        for i in range(DETAIL_LIMIT)
+    ]
+    target = Job(
+        id=LIVE_ID, title="Infrastructure Engineer II – Integration",
+        location="Mumbai", company=company.name, url=LIVE_URL,
+    )
+    fixture = Job(
+        id="fixture-recoverable", title="Software Engineer",
+        location="Mumbai", company=company.name, url="https://example.com/recoverable",
+    )
+    inventory = blockers + [target, fixture, target, fixture]
+    clock = {"seed": 1000000, "recover": 1003600, "repeat": 1007200}[phase]
+    with patch("src.detail_queue.time", return_value=clock):
+        queue = DetailQueue(queue_file)
+    store = SeenStore(seen_file)
+    attempted = []
+
+    def detail(job):
+        attempted.append(job.id)
+        if job.id == LIVE_ID:
+            result = _fetch_description(job)
+            print(f"LIVE_WORKDAY id={job.id} description_chars={len(result or '')}")
+            return result
+        if job.id == fixture.id:
+            return "Build Java and React applications. 3 years of experience."
+        return None
+
+    sender = Mock()
+    with (
+        patch("src.main._fetch_jobs_with_recovery", return_value=(inventory, None)),
+        patch("src.career_focus._fetch_description", side_effect=detail),
+    ):
+        result = _run_company(
+            company, None, JobFilter(career_focus=True), None, {},
+            notified_store=store, detail_queue=queue.company(company.id),
+        )
+    assert result.success, result.error
+    assert len(attempted) <= DETAIL_LIMIT
+    selected = store.filter_new(result.matching)
+    if phase == "seed":
+        assert len(attempted) == DETAIL_LIMIT and RECOVERABLE.isdisjoint(attempted)
+        assert not selected and result.duplicate_jobs_skipped == 2
+    elif phase == "recover":
+        assert RECOVERABLE <= set(attempted), attempted
+        assert {job.id for job in selected} == RECOVERABLE, selected
+        _send_notifications(store, sender, selected, 25, _settings())
+        sender.send_message.assert_called_once()
+        assert store.count == 2
+    else:
+        assert RECOVERABLE.isdisjoint(attempted) and not selected
+        assert result.jobs_skipped_notified == 2 and store.count == 2
+        sender.send_message.assert_not_called()
+    queue.save()
+    print(
+        f"QUEUE_PROBE phase={phase} detail_attempts={len(attempted)} "
+        f"seen_skipped={result.jobs_skipped_notified} "
+        f"duplicate_rows={result.duplicate_jobs_skipped} "
+        f"simulated_sends={sender.send_message.call_count} "
+        f"selected={[job.id for job in selected]} recorded={store.count}"
+    )
+
+
+if __name__ == "__main__":
+    main()
