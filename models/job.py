@@ -21,6 +21,9 @@ class Job(BaseModel):
     employment_type: str | None = None
     remote: bool = False
     description: str | None = Field(default=None, exclude=True, repr=False)
+    source_metadata: dict[str, object] = Field(default_factory=dict, exclude=True, repr=False)
+    role_designation: str | None = None
+    source_minimum_years: int | None = None
     tech_tags: list[str] = Field(default_factory=list)
     minimum_years: float | None = None
     focus_rank: int = 2

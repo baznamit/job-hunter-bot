@@ -20,6 +20,7 @@ on:
           - zwayam-check
           - phenom-check
           - description-check
+          - infosys-evidence
           - legacy
 
 permissions:
@@ -86,6 +87,9 @@ jobs:
               ;;
             phenom-check)
               python -u -m research.company_probe --phenom-check
+              ;;
+            infosys-evidence)
+              python -u -m research.infosys_evidence_probe
               ;;
             description-check)
               python -u -m research.description_probe

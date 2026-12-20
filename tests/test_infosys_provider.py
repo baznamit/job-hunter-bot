@@ -176,3 +176,54 @@ def test_reject_untrusted_configured_api():
         match="unexpected JobsUnAuthUrl",
     ):
         InfosysAdapter().fetch_jobs(company)
+
+def test_infosys_uses_listing_evidence_with_seen_filter(tmp_path):
+    from src.career_focus import select_jobs
+    from src.filters import JobFilter
+    from src.store import SeenStore
+
+    row = _sample(reference="INFSYS-EXTERNAL-253072") | {
+        "postingTitle": "Specialist Programmer",
+        "roleDesignation": "Specialist Programmer",
+        "postingDescription": "",
+        "rolesResponsibilities": "Build Java services and React applications.",
+        "technicalRequirement": "Spring Boot and Angular",
+        "minExperienceLevel": 5,
+        "maxExperienceLevel": 8,
+        "preferredSkills": "AWS",
+        "educationalRequirement": "Bachelor's degree",
+    }
+    already = row | {"referenceCode": "INFSYS-EXTERNAL-123456"}
+    jobs = InfosysAdapter().parse([already, {}, row], _company())
+    store = SeenStore(tmp_path / "seen.json")
+    store.mark_seen(jobs[:1])
+    with patch("src.career_focus._fetch_description") as fetch:
+        selected, _, _, _ = select_jobs(store.filter_new(jobs), JobFilter(career_focus=True))
+    fetch.assert_not_called()
+    assert [job.id for job in selected] == [row["referenceCode"]]
+    assert selected[0].minimum_years == 5
+    assert selected[0].source_metadata["preferredSkills"] == "AWS"
+    assert selected[0].source_metadata["educationalRequirement"] == "Bachelor's degree"
+    assert "Spring Boot" in selected[0].tech_tags
+
+
+@pytest.mark.parametrize(("minimum", "prose", "expected"), [
+    (4, "", "included"),
+    (8, "Requires 8 years of experience.", "over_5"),
+    (8, "Requires 4 years of experience.", "experience_conflict"),
+])
+def test_infosys_consultant_with_explicit_stack_and_structured_experience(minimum, prose, expected):
+    from src.career_focus import select_jobs
+    from src.filters import JobFilter
+
+    row = _sample() | {
+        "postingTitle": "AI/Python Consultant",
+        "roleDesignation": "Consultant",
+        "rolesResponsibilities": f"Develop Python applications. {prose}",
+        "minExperienceLevel": minimum,
+        "maxExperienceLevel": 15,
+    }
+    jobs = InfosysAdapter().parse([row], _company())
+    selected, _, _, report = select_jobs(jobs, JobFilter(career_focus=True))
+    assert report.outcomes[expected] == 1
+    assert bool(selected) == (expected != "over_5")

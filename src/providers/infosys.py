@@ -222,16 +222,41 @@ class InfosysAdapter(ProviderAdapter):
                 "an unexpectedly empty job inventory"
             )
 
-        if not all(
-            isinstance(item, dict)
-            for item in raw
-        ):
-            raise RuntimeError(
-                f"{company.name}: Infosys API contains "
-                "non-object job records"
-            )
-
         return raw
+
+    @staticmethod
+    def _description(item: dict) -> str | None:
+        sections = []
+        seen = set()
+        for key, label in (
+            ("postingDescription", ""),
+            ("rolesResponsibilities", "Responsibilities"),
+            ("technicalRequirement", "Technical requirements"),
+            ("additionalResponsibility", "Additional responsibilities"),
+            ("skills", "Skills"),
+            ("genericSkills", "General skills"),
+        ):
+            value = item.get(key)
+            values = value if isinstance(value, list) else [value]
+            texts = []
+            for entry in values:
+                if not isinstance(entry, str) or not entry.strip():
+                    continue
+                identity = " ".join(entry.split()).casefold()
+                if identity not in seen:
+                    texts.append(entry.strip())
+                    seen.add(identity)
+            if texts:
+                section = "\n".join(texts)
+                sections.append(f"{label}\n{section}" if label else section)
+        return "\n\n".join(sections) or None
+
+    @staticmethod
+    def _minimum_years(item: dict) -> int | None:
+        minimum, maximum = item.get("minExperienceLevel"), item.get("maxExperienceLevel")
+        if type(minimum) is int and type(maximum) is int and 0 <= minimum <= maximum <= 60:
+            return minimum
+        return None
 
     def parse(
         self,
@@ -245,12 +270,12 @@ class InfosysAdapter(ProviderAdapter):
 
         jobs: list[Job] = []
         seen: set[str] = set()
+        malformed = 0
 
         for item in raw:
             if not isinstance(item, dict):
-                raise ValueError(
-                    "Infosys job record is not an object"
-                )
+                malformed += 1
+                continue
 
             reference_code = str(
                 item.get("referenceCode") or ""
@@ -267,10 +292,8 @@ class InfosysAdapter(ProviderAdapter):
             )
 
             if not reference_code or not title:
-                raise ValueError(
-                    "Infosys job record missing "
-                    "referenceCode or postingTitle"
-                )
+                malformed += 1
+                continue
 
             if reference_code in seen:
                 continue
@@ -295,16 +318,23 @@ class InfosysAdapter(ProviderAdapter):
                         else None
                     ),
                     remote=False,
-                    description=(
-                        item["postingDescription"].strip() or None
-                        if isinstance(item.get("postingDescription"), str)
+                    description=self._description(item),
+                    source_metadata=item,
+                    role_designation=(
+                        item["roleDesignation"].strip() or None
+                        if isinstance(item.get("roleDesignation"), str)
                         else None
                     ),
+                    source_minimum_years=self._minimum_years(item),
                 )
             )
 
+        if malformed:
+            self._emit_diagnostic(
+                f"[INFOSYS] company={company.id} inventory=partial malformed={malformed}"
+            )
         if not jobs:
-            raise RuntimeError(
+            raise ValueError(
                 f"{company.name}: Infosys parser "
                 "produced no valid jobs"
             )

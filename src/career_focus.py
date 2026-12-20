@@ -133,11 +133,21 @@ def assess(job: Job, description: str | None) -> tuple[Job | None, str]:
         return None, "stack_unconfirmed"
 
     years = minimum_required_years(job.title, text)
+    source_years = job.source_minimum_years
+    conflict = (
+        source_years is not None and years is not None
+        and (source_years > 5) != (years > 5)
+    )
+    if conflict:
+        years = None
+    elif source_years is not None:
+        years = max(years, source_years) if years is not None else source_years
     if years is not None and years > 5:
         return None, "over_5"
     return job.model_copy(update={
         "tech_tags": tags, "minimum_years": years, "focus_rank": rank,
-    }), "included" if years is not None else "experience_unverified"
+    }), ("experience_conflict" if conflict else
+         "included" if years is not None else "experience_unverified")
 
 
 def _fetch_description(job: Job) -> str | None:
@@ -220,7 +230,16 @@ def candidate_jobs(
     """Return ordered role candidates that may need provider detail."""
     candidates = [
         job for job in jobs
-        if ROLE.search(job.title)
+        if (
+            ROLE.search(job.title)
+            or (job.role_designation and (
+                ROLE.search(job.role_designation)
+                or (
+                    re.search(r"\b(?:consultant|technologist)\b", job.title, re.I)
+                    and set(_tags(job.title)) & {"Java", "Python", "React"}
+                )
+            ))
+        )
         and (
             not require_location
             or job_filter._location_match(job.location)
