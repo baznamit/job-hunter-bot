@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 import json
 import re
 from urllib.parse import urlsplit
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 import requests
 
@@ -262,6 +262,7 @@ def select_jobs(
     *,
     fetch_missing_descriptions: bool = True,
     detail_queue: CompanyDetailQueue | None = None,
+    fetch_detail: Callable[[Job, int], tuple[str | None, int, float]] | None = None,
 ) -> tuple[list[Job], int, int, FocusReport]:
     report = FocusReport()
     candidates = candidate_jobs(jobs, job_filter)
@@ -276,13 +277,20 @@ def select_jobs(
         key = str(job.url)
         description = job.description
         fetched_now = False
+        retry_after = 0.0
         if not description and fetch_missing_descriptions:
             if key in cache:
                 report.cache_hits += 1
                 description = cache[key]
-            elif (key in scheduled if scheduled is not None else report.detail_requests < DETAIL_LIMIT):
-                report.detail_requests += 1
-                description = cache[key] = _fetch_description(job)
+            elif report.detail_requests < DETAIL_LIMIT and (scheduled is None or key in scheduled):
+                if fetch_detail is None:
+                    description, attempts = _fetch_description(job), 1
+                else:
+                    description, attempts, retry_after = fetch_detail(
+                        job, DETAIL_LIMIT - report.detail_requests,
+                    )
+                report.detail_requests += attempts
+                cache[key] = description
                 fetched_now = True
                 if not description:
                     report.description_fetch_failures += 1
@@ -300,6 +308,7 @@ def select_jobs(
                     fetched=bool(description),
                     over_limit=reason == "over_5",
                     matched=enriched is not None,
+                    retry_after=retry_after,
                 )
             if not description and detail_queue.recent_over_limit(key):
                 enriched, reason = None, "over_5"

@@ -866,6 +866,7 @@ def _process_jobs_for_company(
     *,
     fetch_missing_descriptions: bool = True,
     detail_queue: CompanyDetailQueue | None = None,
+    fetch_detail=None,
 ) -> tuple[list[Job], int, int]:
     """Filter and promote jobs, returning matching jobs and counts."""
     if job_filter.career_focus is True:
@@ -874,6 +875,7 @@ def _process_jobs_for_company(
             job_filter,
             fetch_missing_descriptions=fetch_missing_descriptions,
             detail_queue=detail_queue,
+            fetch_detail=fetch_detail,
         )
         if jobs:
             print(f"  [CAREER FOCUS] {jobs[0].company}: requests={report.detail_requests} "
@@ -1198,6 +1200,9 @@ def _run_company(
             candidates,
             job_filter,
             fetch_missing_descriptions=not uses_provider_enrichment,
+            fetch_detail=(
+                lambda job, remaining: adapter.fetch_description(company, job, remaining)
+            ) if isinstance(adapter, WorkdayAdapter) else None,
             detail_queue=detail_queue,
         )
 

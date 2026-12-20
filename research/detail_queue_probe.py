@@ -4,13 +4,16 @@ import os
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import requests
+
 from models import Job
-from src.career_focus import DETAIL_LIMIT, _fetch_description
+from src.career_focus import DETAIL_LIMIT
 from src.detail_queue import DetailQueue
 from src.filters import JobFilter
 from src.main import _run_company, _send_notifications, _settings
 from research.loader import load_registry
 from src.store import SeenStore
+from src.providers.workday import WorkdayAdapter
 
 LIVE_ID = "10132053"
 LIVE_URL = (
@@ -45,30 +48,48 @@ def main():
         id="fixture-recoverable", title="Software Engineer",
         location="Mumbai", company=company.name, url="https://example.com/recoverable",
     )
+    if phase in {"recover", "repeat"}:
+        blockers = blockers[:2]  # Three synthetic listings close before recovery.
     inventory = blockers + [target, fixture, target, fixture]
-    clock = {"seed": 1000000, "recover": 1003600, "repeat": 1007200}[phase]
+    clock = {"seed": 1000000, "throttle": 1003600, "recover": 1014400, "repeat": 1018000}[phase]
     with patch("src.detail_queue.time", return_value=clock):
         queue = DetailQueue(queue_file)
     store = SeenStore(seen_file)
     attempted = []
 
-    def detail(job):
+    adapter = WorkdayAdapter()
+    fetch_workday = adapter.fetch_description
+    get = requests.get
+    live_requests = []
+
+    def request(url, **kwargs):
+        live_requests.append(url)
+        if "/wday/cxs/" not in url:
+            return get(url, **kwargs)
+        response = requests.Response()
+        response.url = url
+        response.status_code = 429 if phase == "throttle" else 200
+        response.headers["Retry-After"] = "7200"
+        response._content = b'{"jobPostingInfo": {"canApply": true}}'
+        response._content_consumed = True
+        return response
+
+    def detail(company, job, remaining):
         attempted.append(job.id)
         if job.id == LIVE_ID:
-            result = _fetch_description(job)
-            print(f"LIVE_WORKDAY id={job.id} description_chars={len(result or '')}")
-            return result
-        if job.id == fixture.id:
-            return "Build Java and React applications. 3 years of experience."
-        return None
+            return fetch_workday(company, job, remaining)
+        if job.id == fixture.id and phase != "throttle":
+            return "Build Java and React applications. 3 years of experience.", 1, 0
+        return None, 1, 0
 
     sender = Mock()
     with (
         patch("src.main._fetch_jobs_with_recovery", return_value=(inventory, None)),
-        patch("src.career_focus._fetch_description", side_effect=detail),
+        patch.object(adapter, "fetch_description", side_effect=detail),
+        patch("src.providers.workday.requests.get", side_effect=request),
     ):
         result = _run_company(
-            company, None, JobFilter(career_focus=True), None, {},
+            company, adapter, JobFilter(career_focus=True), None, {},
             notified_store=store, detail_queue=queue.company(company.id),
         )
     assert result.success, result.error
@@ -77,7 +98,12 @@ def main():
     if phase == "seed":
         assert len(attempted) == DETAIL_LIMIT and RECOVERABLE.isdisjoint(attempted)
         assert not selected and result.duplicate_jobs_skipped == 2
+    elif phase == "throttle":
+        assert not selected and store.count == 0
+        assert len(live_requests) == 1 and "/wday/cxs/" in live_requests[0]
+        assert queue.company(company.id).cooling_down(str(target.url))
     elif phase == "recover":
+        assert len(live_requests) == 2 and live_requests[-1] == LIVE_URL
         assert RECOVERABLE <= set(attempted), attempted
         assert {job.id for job in selected} == RECOVERABLE, selected
         _send_notifications(store, sender, selected, 25, _settings())
@@ -87,6 +113,7 @@ def main():
         assert RECOVERABLE.isdisjoint(attempted) and not selected
         assert result.jobs_skipped_notified == 2 and store.count == 2
         sender.send_message.assert_not_called()
+        assert not live_requests
     queue.save()
     print(
         f"QUEUE_PROBE phase={phase} detail_attempts={len(attempted)} "

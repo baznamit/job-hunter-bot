@@ -68,7 +68,10 @@ class CompanyDetailQueue:
         record = self.records.get(_key(url), {})
         return record.get("over_limit_until", 0) > self.now
 
-    def record(self, url: str, *, fetched: bool, over_limit: bool, matched: bool) -> None:
+    def record(
+        self, url: str, *, fetched: bool, over_limit: bool, matched: bool,
+        retry_after: float = 0,
+    ) -> None:
         record = self.records[_key(url)]
         failures = 0 if fetched else record["failures"] + 1
         if fetched:
@@ -76,6 +79,6 @@ class CompanyDetailQueue:
             delay = _RETRY_SECONDS if matched else _REFRESH_SECONDS
         else:
             delay = _RETRY_SECONDS * 2 ** min(3, failures - 1)
-        record.update(due=self.now + delay, failures=failures)
+        record.update(due=self.now + max(delay, retry_after), failures=failures)
         if fetched:
             record["over_limit_until"] = self.now + _REFRESH_SECONDS if over_limit else 0

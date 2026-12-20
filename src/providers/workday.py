@@ -5,6 +5,7 @@ from concurrent.futures import (
 )
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
+import json
 import math
 import re
 import sys
@@ -12,6 +13,7 @@ from threading import Lock, local
 import time
 from typing import Callable
 from urllib.parse import urljoin, urlparse
+from datetime import datetime, timezone
 
 import requests
 
@@ -729,6 +731,133 @@ class WorkdayAdapter(ProviderAdapter):
 
         return " | ".join(normalized) if normalized else None
 
+    @staticmethod
+    def _posting_description(info: dict) -> str | None:
+        value = info.get("jobDescription")
+        return value if isinstance(value, str) and value.strip() else None
+
+    def fetch_description(
+        self, company: Company, job: Job, remaining: int,
+    ) -> tuple[str | None, int, float]:
+        """Return description, HTTP attempts, and minimum retry delay."""
+        page = urlparse(str(job.url))
+        host = page.hostname or ""
+        tenant = re.fullmatch(r"([\w-]+)\.wd\d+\.myworkdayjobs\.com", host)
+        path = re.fullmatch(r"/(?:[a-z]{2}-[A-Z]{2}/)?([^/]+)(/job/.+)", page.path)
+        if not tenant or not path:
+            return None, 0, 0
+        base = f"https://{host}"
+        cxs = f"{base}/wday/cxs/{tenant[1]}/{path[1]}{path[2]}"
+        deadline = self._request_policy.monotonic() + 10
+        attempts = 0
+
+        for source, target in (("cxs", cxs), ("public", f"{base}{page.path}")):
+            if attempts >= remaining:
+                break
+            decision = self._request_policy.before_request(host, deadline)
+            if not decision.allowed:
+                self._emit_diagnostic(
+                    f"[WORKDAY] company={company.id} phase=description "
+                    f"posting={job.id!r} source={source} outcome={decision.reason}"
+                )
+                break
+            attempts += 1
+            status = None
+            description = None
+            stop = False
+            retry_after = 0.0
+            try:
+                timeout = max(0.05, min(3, (deadline - self._request_policy.monotonic()) / 2))
+                with requests.get(
+                    target, timeout=(timeout, timeout), stream=True,
+                    headers={"Accept": "application/json" if source == "cxs" else "text/html"},
+                ) as response:
+                    status = response.status_code
+                    category = (
+                        "maintenance" if self._is_maintenance_response(response)
+                        else "access_challenge" if status == 403
+                        else "rate_limit" if status == 429
+                        else "server_error" if status >= 500
+                        else None
+                    )
+                    if category:
+                        retry_after = self._request_policy.retry_after_seconds(
+                            response.headers.get("Retry-After")
+                        ) or 0.0
+                        self._request_policy.after_failure(
+                            host, ProviderTemporaryError(
+                                company=company.name, provider=self.provider_name,
+                                message=category, category=category, status=status,
+                                retry_after_seconds=retry_after or None,
+                            ), 1,
+                        )
+                        outcome, stop = category, True
+                    elif status != 200 or urlparse(response.url).hostname != host:
+                        outcome, stop = "unexpected_response", True
+                    else:
+                        body = bytearray()
+                        for chunk in response.iter_content(chunk_size=16384):
+                            if self._request_policy.monotonic() >= deadline:
+                                raise requests.Timeout()
+                            body.extend(chunk)
+                            if len(body) > 250_000:
+                                raise ValueError("description response too large")
+                        if source == "cxs":
+                            data = json.loads(body)
+                            info = data.get("jobPostingInfo") if isinstance(data, dict) else None
+                            if isinstance(info, dict):
+                                stop = info.get("canApply") is False
+                                if not stop:
+                                    description = self._posting_description(info)
+                            outcome = "closed" if stop else "missing_description"
+                        else:
+                            description = self._public_posting_description(bytes(body), path[2])
+                            outcome = "missing_matching_description"
+            except requests.RequestException as exc:
+                outcome = type(exc).__name__
+            except (ValueError, UnicodeError):
+                outcome = "invalid_payload"
+
+            self._emit_diagnostic(
+                f"[WORKDAY] company={company.id} phase=description posting={job.id!r} "
+                f"source={source} status={status} outcome={'found' if description else outcome} "
+                f"description_chars={len(description or '')}"
+            )
+            if description or stop:
+                return description, attempts, retry_after
+        return None, attempts, 0
+
+    @staticmethod
+    def _public_posting_description(body: bytes, detail_path: str) -> str | None:
+        posting_id = detail_path.rstrip("/").rsplit("/", 1)[-1].rsplit("_", 1)[-1]
+        for script in re.findall(
+            rb'<script\b[^>]*type=["\']application/ld\+json["\'][^>]*>(.*?)</script>',
+            body, re.I | re.S,
+        ):
+            try:
+                node = json.loads(script)
+            except ValueError:
+                continue
+            if not isinstance(node, dict) or node.get("@type") != "JobPosting":
+                continue
+            identifier = node.get("identifier")
+            if not isinstance(identifier, dict) or str(identifier.get("value")) != posting_id:
+                continue
+            valid_through = node.get("validThrough")
+            if isinstance(valid_through, str):
+                try:
+                    expiry = datetime.fromisoformat(valid_through)
+                    if expiry.tzinfo is None:
+                        expiry = expiry.replace(tzinfo=timezone.utc)
+                    if expiry <= datetime.now(timezone.utc):
+                        continue
+                except ValueError:
+                    continue
+            value = node.get("description")
+            if isinstance(value, str) and value.strip():
+                return value
+        return None
+
     def _fetch_detail_location(
         self,
         company: Company,
@@ -778,6 +907,11 @@ class WorkdayAdapter(ProviderAdapter):
                 deadline=deadline,
             )
 
+            info = data.get("jobPostingInfo")
+            if isinstance(info, dict) and info.get("canApply") is not False:
+                description = self._posting_description(info)
+                if description:
+                    posting["_detail_description"] = description
             resolved = self._locations_from_detail(data)
 
             original_location = str(
@@ -1884,6 +2018,7 @@ class WorkdayAdapter(ProviderAdapter):
                 posted_at=None,
                 department=department,
                 employment_type=employment_type,
+                description=item.get("_detail_description"),
             )
 
         except Exception:
