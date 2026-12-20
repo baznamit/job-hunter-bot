@@ -1152,6 +1152,7 @@ def test_higher_parses_goldman_job():
                 ],
                 "status": "POSTED",
                 "division": "Corporate Treasury",
+                "descriptionHtml": "<p>Build Java and React applications.</p>",
                 "skills": [],
                 "externalSource": {
                     "sourceId": "175255",
@@ -1175,6 +1176,7 @@ def test_higher_parses_goldman_job():
         "Bengaluru, Karnataka, India"
     )
     assert job.department == "Corporate Treasury"
+    assert job.description == "<p>Build Java and React applications.</p>"
 
     assert str(job.url) == (
         "https://higher.gs.com/roles/175255"

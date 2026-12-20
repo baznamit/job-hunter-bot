@@ -295,6 +295,11 @@ class InfosysAdapter(ProviderAdapter):
                         else None
                     ),
                     remote=False,
+                    description=(
+                        item["postingDescription"].strip() or None
+                        if isinstance(item.get("postingDescription"), str)
+                        else None
+                    ),
                 )
             )
 

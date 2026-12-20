@@ -39,7 +39,7 @@ def _sample(
 
 def test_parse_job():
     jobs = InfosysAdapter().parse(
-        [_sample()],
+        [_sample() | {"postingDescription": "  Build Python applications.  "}],
         _company(),
     )
 
@@ -48,6 +48,7 @@ def test_parse_job():
     assert jobs[0].title == "Application Security"
     assert jobs[0].location == "BANGALORE"
     assert jobs[0].department == "Global Delivery"
+    assert jobs[0].description == "Build Python applications."
     assert jobs[0].posted_at.year == 2026
 
     assert str(jobs[0].url) == (

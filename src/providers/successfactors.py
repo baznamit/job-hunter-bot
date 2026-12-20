@@ -801,6 +801,15 @@ class SuccessFactorsAdapter(ProviderAdapter):
             if not title:
                 return None, "missing_title"
 
+            description_node = BeautifulSoup(page_html, "html.parser").select_one(
+                '[itemprop="description"], .jobdescription'
+            )
+            description = (
+                description_node.decode_contents().strip()
+                if description_node is not None
+                else None
+            )
+
             return Job(
                 id=self._extract_job_code(
                     page_html,
@@ -813,6 +822,7 @@ class SuccessFactorsAdapter(ProviderAdapter):
                     url,
                 ),
                 url=url,
+                description=description or None,
                 department=(
                     self._extract_department(
                         page_html

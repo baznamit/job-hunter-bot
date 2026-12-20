@@ -31,6 +31,7 @@ query GetRoles($searchQueryInput: RoleSearchQueryInput!) {
       status
       division
       skills
+      descriptionHtml
       jobType {
         code
         description
@@ -302,6 +303,7 @@ class HigherAdapter(ProviderAdapter):
                             f"{source_id}"
                         ),
                         department=department,
+                        description=item.get("descriptionHtml") or None,
                     )
                 )
 

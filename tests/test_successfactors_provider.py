@@ -389,13 +389,15 @@ def test_incomplete_listing_row_falls_back_to_detail_page(
         '<a href="/ey/job/Mumbai-Engineer/456/">Software Engineer</a>'
         '</td><td class="colLocation"></td></tr></table>',
         "<html><title>Software Engineer Job Details | EY</title>"
-        "<body>Location: Mumbai</body></html>",
+        '<body>Location: Mumbai<div itemprop="description">'
+        '<p>Build Java services.</p></div></body></html>',
     ]
 
     jobs = adapter.fetch_jobs(company)
 
     assert len(jobs) == 1
     assert jobs[0].id == "456"
+    assert jobs[0].description == "<p>Build Java services.</p>"
     assert jobs[0].title == "Software Engineer"
     assert jobs[0].location == "Mumbai"
     assert mock_fetch_html.call_count == 2

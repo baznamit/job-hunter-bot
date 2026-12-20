@@ -19,6 +19,7 @@ on:
           - workday-rate-limit-sample
           - zwayam-check
           - phenom-check
+          - description-check
           - legacy
 
 permissions:
@@ -85,6 +86,9 @@ jobs:
               ;;
             phenom-check)
               python -u -m research.company_probe --phenom-check
+              ;;
+            description-check)
+              python -u -m research.description_probe
               ;;
             legacy)
               python -u -m research.company_probe
