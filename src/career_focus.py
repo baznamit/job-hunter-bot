@@ -120,6 +120,10 @@ def assess(job: Job, description: str | None) -> tuple[Job | None, str]:
         rank = 0
     elif "Java" in title_tags:
         rank = 1
+    elif FULL_STACK.search(job.title):
+        # Preserve explicit full-stack roles when ATS descriptions are absent
+        # or only expose a generic excerpt. Technology fit remains unverified.
+        rank = 1
     elif (
         "Python" in found or "React" in found
         or (CLOUD & found and CLOUD_ROLE.search(job.title))

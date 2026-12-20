@@ -26,6 +26,7 @@ SOURCE = [
     "title",
     "url",
     "description",
+    "body",
     "language",
     "entitled",
     "field_keyword_17",
@@ -408,6 +409,11 @@ class IBMAdapter(ProviderAdapter):
                     else None
                 ),
                 remote=work_mode == "remote",
+                description=(
+                    str(item.get("body") or item.get("description"))
+                    if item.get("body") or item.get("description")
+                    else None
+                ),
             ))
 
         return jobs

@@ -44,6 +44,16 @@ def test_secondary_and_notification_tags():
     assert _sort_notification_jobs([secondary, primary], {}) == [primary, secondary]
 
 
+def test_full_stack_title_survives_missing_or_generic_description():
+    candidate = job("Application Developer-Experience Fullstack")
+    matching, reason = assess(candidate, "Generic company overview.")
+
+    assert matching is not None
+    assert matching.focus_rank == 1
+    assert matching.minimum_years is None
+    assert reason == "experience_unverified"
+
+
 def test_javascript_is_not_java():
     result, _ = assess(job(), "Build JavaScript and React applications. 5 years of experience.")
     assert result.focus_rank == 1

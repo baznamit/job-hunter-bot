@@ -873,6 +873,8 @@ def test_ibm_parse():
         "field_keyword_17": "Hybrid",
         "field_keyword_18": "Professional",
         "field_keyword_08": "Software Engineering",
+        "description": "Build client-facing applications.",
+        "body": "Full posting body with requirements.",
     }]
 
     jobs = IBMAdapter().parse(
@@ -884,6 +886,19 @@ def test_ibm_parse():
     assert jobs[0].location == "Mumbai, IN"
     assert jobs[0].remote is False
     assert jobs[0].department == "Software Engineering"
+    assert jobs[0].description == "Full posting body with requirements."
+
+
+def test_ibm_parse_falls_back_to_search_description_excerpt():
+    raw = [{
+        "url": "https://careers.ibm.com/careers/JobDetail?jobId=146065",
+        "title": "Application Developer-Experience Fullstack",
+        "description": "Short IBM search excerpt.",
+    }]
+
+    jobs = IBMAdapter().parse(raw, company("ibm"))
+
+    assert jobs[0].description == "Short IBM search excerpt."
 
 
 def test_ibm_invalid_url():
