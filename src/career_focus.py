@@ -109,12 +109,17 @@ def assess(job: Job, description: str | None) -> tuple[Job | None, str]:
     text = _plain(description) if description else ""
     tags = _tags(job.title + "\n" + text)
     found = set(tags)
-    explicit_java = "Java" in title_tags and FULL_STACK.search(job.title)
+    # A technology named in the title is positive evidence on its own. Requiring
+    # a description to confirm a title-tagged Java role can drop genuine jobs
+    # when an ATS page does not expose its description.
+    explicit_java = "Java" in title_tags
     java_full_stack = explicit_java or (
         "Java" in found and (FRONTEND & found or FULL_STACK.search(text))
     )
     if java_full_stack:
         rank = 0
+    elif "Java" in title_tags:
+        rank = 1
     elif (
         "Python" in found or "React" in found
         or (CLOUD & found and CLOUD_ROLE.search(job.title))

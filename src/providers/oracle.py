@@ -4,6 +4,7 @@ from concurrent.futures import (
     as_completed,
 )
 from datetime import datetime
+from urllib.parse import urlsplit
 
 import requests
 
@@ -20,6 +21,7 @@ _TIMEOUT = 30
 _PAGE_SIZE = 200
 _MAX_PAGES = 100
 _PAGE_WORKERS = 3
+_DETAIL_WORKERS = 4
 
 
 class OracleAdapter(ProviderAdapter):
@@ -44,12 +46,98 @@ class OracleAdapter(ProviderAdapter):
             config.api_host
             or config.host
         )
-
         return (
             f"https://{api_host}/"
             "hcmRestApi/resources/latest/"
             "recruitingCEJobRequisitions"
         )
+
+    @staticmethod
+    def _description_from_posting(item: dict) -> str | None:
+        parts = []
+        for field in (
+            "ShortDescriptionStr",
+            "ExternalDescriptionStr",
+            "ExternalResponsibilitiesStr",
+            "ExternalQualificationsStr",
+        ):
+            value = item.get(field)
+            if isinstance(value, str) and value.strip() and value.strip() not in parts:
+                parts.append(value.strip())
+        return "\n\n".join(parts) or None
+
+    def _request_job_detail(
+        self,
+        company: Company,
+        site: OracleSiteConfig,
+        job_id: str,
+    ) -> str | None:
+        api_host = company.provider.config.api_host or company.provider.config.host
+        url = (
+            f"https://{api_host}/hcmRestApi/resources/latest/"
+            "recruitingCEJobRequisitionDetails"
+        )
+        finder = f'ById;Id="{job_id}",siteNumber={site.site_number}'
+        response = requests.get(
+            url,
+            params={"expand": "all", "onlyData": "true", "finder": finder},
+            headers=self._headers(),
+            timeout=_TIMEOUT,
+        )
+        self._check_response(response, company)
+        data = response.json()
+        items = data.get("items") if isinstance(data, dict) else None
+        if not isinstance(items, list) or not items:
+            return None
+        item = items[0]
+        if not isinstance(item, dict) or str(item.get("Id")) != job_id:
+            return None
+        return self._description_from_posting(item)
+
+    def enrich_jobs(
+        self,
+        jobs: list[Job],
+        company: Company,
+    ) -> list[Job]:
+        """Enrich only unnotified career-focus candidates via Oracle's detail API."""
+        if not jobs:
+            return jobs
+
+        config = company.provider.config
+        sites_by_path = {
+            site.site_path: site
+            for site in config.sites
+            if site.enabled
+        }
+
+        def fetch(index: int, job: Job):
+            path_parts = [part for part in urlsplit(str(job.url)).path.split("/") if part]
+            try:
+                site_index = path_parts.index("sites")
+                site = sites_by_path.get(path_parts[site_index + 1])
+            except (ValueError, IndexError):
+                site = None
+            if site is None:
+                return index, None
+            return index, self._request_job_detail(company, site, job.id)
+
+        enriched = list(jobs)
+        with ThreadPoolExecutor(max_workers=_DETAIL_WORKERS) as executor:
+            futures = [executor.submit(fetch, index, job) for index, job in enumerate(jobs)]
+            for future in as_completed(futures):
+                try:
+                    index, description = future.result()
+                except Exception as exc:
+                    self._emit_diagnostic(
+                        f"[ORACLE] company={company.id} phase=detail "
+                        f"status=failed error_type={type(exc).__name__}"
+                    )
+                    continue
+                if description:
+                    enriched[index] = enriched[index].model_copy(
+                        update={"description": description}
+                    )
+        return enriched
 
     def _request_site_page(
         self,
@@ -452,6 +540,7 @@ class OracleAdapter(ProviderAdapter):
                             item.get("PostedDate")
                         ),
                         department=department,
+                        description=self._description_from_posting(item),
                     )
                 )
 

@@ -247,3 +247,67 @@ def test_oracle_listing_url_falls_back_to_public_host():
         "hcmRestApi/resources/latest/"
         "recruitingCEJobRequisitions"
     )
+
+
+@patch("src.providers.oracle.requests.get")
+def test_oracle_detail_request_uses_candidate_experience_details_finder(mock_get):
+    response = Mock()
+    response.status_code = 200
+    response.json.return_value = {"items": [{
+        "Id": "210817306",
+        "ExternalDescriptionStr": "Build Java services and APIs.",
+    }]}
+    mock_get.return_value = response
+    company = _company()
+    company.provider.config.sites[0].site_path = "careers"
+
+    description = OracleAdapter()._request_job_detail(
+        company, company.provider.config.sites[0], "210817306"
+    )
+
+    assert description == "Build Java services and APIs."
+    assert mock_get.call_args.kwargs["params"]["finder"] == (
+        'ById;Id="210817306",siteNumber=CX_1'
+    )
+
+
+def test_oracle_parse_keeps_listing_description_fields():
+    company = _company()
+    job = OracleAdapter().parse({"requisitions": [{
+        "job": {
+            "Id": "210817306",
+            "Title": "Software Engineer II - Java",
+            "PrimaryLocation": "Mumbai, Maharashtra, India",
+            "ShortDescriptionStr": "Java engineering role.",
+            "ExternalResponsibilitiesStr": "Build Java services.",
+        },
+        "site_path": "careers",
+    }]}, company)[0]
+
+    assert job.description == "Java engineering role.\n\nBuild Java services."
+
+
+@patch.object(OracleAdapter, "_request_job_detail")
+def test_oracle_enriches_unnotified_jobs_and_preserves_inventory_order(mock_detail):
+    from models import Job
+
+    company = _company()
+    company.provider.config.sites[0].site_path = "careers"
+    first = Job(
+        id="210817306", title="Software Engineer II - Java",
+        company=company.name, location="Mumbai, India",
+        url="https://example.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/careers/job/210817306",
+    )
+    second = Job(
+        id="210805440", title="Software Engineer III",
+        company=company.name, location="Mumbai, India",
+        url="https://example.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/careers/job/210805440",
+    )
+    mock_detail.side_effect = ["Java and React services.", None]
+
+    result = OracleAdapter().enrich_jobs([first, second], company)
+
+    assert [job.id for job in result] == [first.id, second.id]
+    assert result[0].description == "Java and React services."
+    assert result[1].description is None
+    assert mock_detail.call_count == 2
