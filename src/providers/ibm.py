@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from urllib.parse import urlparse, parse_qs
 
 import requests
@@ -38,6 +39,30 @@ SOURCE = [
 
 class IBMAdapter(ProviderAdapter):
     provider_name = "IBM"
+
+    @staticmethod
+    def _posting_description(item: dict) -> str | None:
+        excerpt = item.get("description")
+        body = item.get("body")
+        # The indexed body can end with location metadata and search keywords.
+        # Only use the longer text when we can identify that boundary.
+        fields = [
+            item.get(key)
+            for key in ("field_keyword_08", "field_keyword_17",
+                        "field_keyword_18", "field_keyword_19")
+        ]
+        if isinstance(body, str) and all(
+            isinstance(value, str) and value.strip() for value in fields
+        ):
+            marker = r"\s+".join(
+                re.escape(word) for value in fields for word in value.split()
+            )
+            matches = list(re.finditer(r"(?<!\S)" + marker + r"(?!\S)", body))
+            if matches:
+                posting = body[:matches[-1].start()].strip()
+                if posting:
+                    return posting
+        return excerpt.strip() or None if isinstance(excerpt, str) else None
 
     @staticmethod
     def _aggregations() -> dict:
@@ -409,11 +434,7 @@ class IBMAdapter(ProviderAdapter):
                     else None
                 ),
                 remote=work_mode == "remote",
-                description=(
-                    str(item.get("body") or item.get("description"))
-                    if item.get("body") or item.get("description")
-                    else None
-                ),
+                description=self._posting_description(item),
             ))
 
         return jobs

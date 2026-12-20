@@ -874,7 +874,10 @@ def test_ibm_parse():
         "field_keyword_18": "Professional",
         "field_keyword_08": "Software Engineering",
         "description": "Build client-facing applications.",
-        "body": "Full posting body with requirements.",
+        "body": (
+            "Full posting body with requirements.\n"
+            "Software Engineering Hybrid Professional Mumbai, IN IBM Python React"
+        ),
     }]
 
     jobs = IBMAdapter().parse(
@@ -894,6 +897,7 @@ def test_ibm_parse_falls_back_to_search_description_excerpt():
         "url": "https://careers.ibm.com/careers/JobDetail?jobId=146065",
         "title": "Application Developer-Experience Fullstack",
         "description": "Short IBM search excerpt.",
+        "body": "Unknown index format containing unverified search keywords.",
     }]
 
     jobs = IBMAdapter().parse(raw, company("ibm"))
