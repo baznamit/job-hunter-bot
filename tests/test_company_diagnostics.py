@@ -5,6 +5,7 @@ from models import Job
 from models.company import ProviderType
 from src.filters import JobFilter
 from src.main import (
+    _persist_rejections,
     _print_company_stats,
     _process_jobs_for_company,
     _record_selection_diagnostics,
@@ -233,6 +234,108 @@ def test_run_company_skips_notified_jobs_before_career_focus(tmp_path):
     assert second_run.duplicate_jobs_skipped == 2
     assert second_run.jobs_assessed == 0
     assert second_run.matching == []
+
+
+def test_confirmed_rejections_are_skipped_but_incomplete_jobs_retry(tmp_path):
+    company = SimpleNamespace(
+        id="acme", name="Acme",
+        provider=SimpleNamespace(type=ProviderType.WORKDAY),
+    )
+    role_rejected = _job("Marketing Specialist", "Mumbai")
+    location_rejected = _job("Java Developer", "London, United Kingdom")
+    seniority_rejected = _job("Lead Java Engineer", "Mumbai")
+    stack_rejected = _job("Software Engineer", "Mumbai")
+    stack_rejected.description = "Maintain COBOL applications."
+    experience_rejected = _job("Java Developer", "Mumbai")
+    experience_rejected.url = "https://example.com/experienced"
+    experience_rejected.description = "Java development. Requires 8 years of experience."
+    missing_description = _job("Software Developer", "Mumbai")
+    unknown_location = _job("Java Engineer", "Unknown")
+    ambiguous_location = _job("Python Developer", "2 Locations")
+    unresolved_location = _job("React Developer", "IN-MH-MUMBAI-SITE")
+    unresolved_location.location_unresolved = True
+    matching = _job("Java Engineer", "Mumbai")
+    matching.url = "https://example.com/matching"
+    matching.description = "Java services. Requires 3 years of experience."
+    jobs = [
+        role_rejected, location_rejected, seniority_rejected, stack_rejected,
+        experience_rejected, missing_description, unknown_location,
+        ambiguous_location, unresolved_location, matching,
+    ]
+    path = tmp_path / "seen.json"
+    store = SeenStore(path)
+    with (
+        patch("src.main._fetch_jobs_with_recovery", return_value=(jobs, None)),
+        patch("src.career_focus._fetch_description", return_value=None),
+    ):
+        result = _run_company(
+            company, None, JobFilter(career_focus=True), None, {},
+            notified_store=store,
+        )
+    _persist_rejections([result], store)
+
+    fresh = SeenStore(path)
+    pending, notified_count, rejected_count, _ = fresh.filter_unprocessed_with_counts(jobs)
+    assert pending == [
+        missing_description, unknown_location, ambiguous_location,
+        unresolved_location, matching,
+    ]
+    assert notified_count == 0
+    assert rejected_count == 5
+    assert result.matching[0].url == matching.url
+    assert fresh.count == 0
+
+    missing_description.description = "Java and React. 3 years of experience."
+    with (
+        patch("src.main._fetch_jobs_with_recovery", return_value=(jobs, None)),
+        patch("src.career_focus._fetch_description") as fetch,
+    ):
+        second = _run_company(
+            company, None, JobFilter(career_focus=True), None, {},
+            notified_store=fresh,
+        )
+    fetch.assert_not_called()
+    assert second.jobs_skipped_rejected == 5
+    assert {str(job.url) for job in second.matching} == {
+        str(missing_description.url), str(matching.url),
+    }
+
+
+def test_rejection_is_not_persisted_if_another_company_has_a_pending_or_matching_url(tmp_path):
+    store = SeenStore(tmp_path / "seen.json")
+    rejected = _job("Marketing Specialist", "Mumbai")
+    shared = str(rejected.url)
+    rejected_result = CompanyRunResult("a", "A", "other", rejected_jobs=[rejected])
+    pending_result = CompanyRunResult("b", "B", "other", unrejected_urls={shared})
+
+    _persist_rejections([rejected_result, pending_result], store)
+
+    assert not store.contains_processed_url(shared)
+
+
+def test_main_persists_rejections_even_without_notifications(tmp_path, monkeypatch, capsys):
+    import src.main as main_module
+
+    company = SimpleNamespace(
+        id="acme", name="Acme", enabled=True,
+        provider=SimpleNamespace(type=ProviderType.GREENHOUSE),
+    )
+    rejected = _job("Marketing Specialist", "Mumbai")
+    seen_path = tmp_path / "seen.json"
+    monkeypatch.setattr(main_module, "_SEEN_FILE", seen_path)
+    monkeypatch.setattr(main_module, "_RECOVERY_FILE", tmp_path / "recovery.json")
+    monkeypatch.setattr(main_module, "_ADAPTERS", {ProviderType.GREENHOUSE: object()})
+    monkeypatch.setattr(main_module, "load_registry", lambda: SimpleNamespace(companies=[company]))
+    monkeypatch.setattr(
+        main_module, "_fetch_jobs_with_recovery",
+        lambda *args, **kwargs: ([rejected], None),
+    )
+    with patch.object(main_module.TelegramNotifier, "send_message") as send:
+        main_module.main()
+        main_module.main()
+    send.assert_not_called()
+    assert SeenStore(seen_path).contains_processed_url(str(rejected.url))
+    assert "rejected_skipped=1" in capsys.readouterr().out
 
 
 def test_provider_enrichment_hook_receives_only_unnotified_jobs(tmp_path):

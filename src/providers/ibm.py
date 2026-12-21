@@ -416,6 +416,7 @@ class IBMAdapter(ProviderAdapter):
                 item.get("field_keyword_17")
                 or ""
             ).lower()
+            description = self._posting_description(item)
 
             jobs.append(Job(
                 id=job_id,
@@ -434,7 +435,11 @@ class IBMAdapter(ProviderAdapter):
                     else None
                 ),
                 remote=work_mode == "remote",
-                description=self._posting_description(item),
+                description=description,
+                description_incomplete=(
+                    isinstance(item.get("description"), str)
+                    and description == item["description"].strip()
+                ),
             ))
 
         return jobs

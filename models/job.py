@@ -17,10 +17,12 @@ class Job(BaseModel):
     url: HttpUrl
 
     posted_at: datetime | None = None
+    location_unresolved: bool = Field(default=False, exclude=True, repr=False)
     department: str | None = None
     employment_type: str | None = None
     remote: bool = False
     description: str | None = Field(default=None, exclude=True, repr=False)
+    description_incomplete: bool = Field(default=False, exclude=True, repr=False)
     source_metadata: dict[str, object] = Field(default_factory=dict, exclude=True, repr=False)
     role_designation: str | None = None
     source_minimum_years: int | None = None

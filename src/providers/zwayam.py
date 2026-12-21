@@ -439,6 +439,7 @@ class ZwayamAdapter(ProviderAdapter):
                         department=self._text(source.get("Dept")) or None,
                         remote="remote" in self._text(source.get("workMode")).lower(),
                         description=self._evidence(source),
+                        description_incomplete=True,
                     )
                 )
             except (TypeError, ValueError):

@@ -2014,6 +2014,13 @@ class WorkdayAdapter(ProviderAdapter):
                 title=item["title"],
                 company=company.name,
                 location=location,
+                location_unresolved=(
+                    not item.get("_resolved_location")
+                    and bool(
+                        _AMBIGUOUS_LOCATION_RE.fullmatch(location)
+                        or _SINGLE_LOCATION_CODE_RE.match(location.strip())
+                    )
+                ),
                 url=url,
                 posted_at=None,
                 department=department,

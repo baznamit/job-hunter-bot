@@ -49,6 +49,7 @@ def test_parse_job():
     assert jobs[0].location == "BANGALORE"
     assert jobs[0].department == "Global Delivery"
     assert jobs[0].description == "Build Python applications."
+    assert not jobs[0].description_incomplete
     assert jobs[0].posted_at.year == 2026
 
     assert str(jobs[0].url) == (
@@ -64,6 +65,12 @@ def test_location_whitespace():
     )
 
     assert jobs[0].location == "PUNE"
+
+
+def test_structured_evidence_without_posting_description_is_incomplete():
+    [job] = InfosysAdapter().parse([_sample() | {"skills": "COBOL"}], _company())
+    assert job.description == "Skills\nCOBOL"
+    assert job.description_incomplete
 
 
 def test_navi_mumbai():

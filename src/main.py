@@ -41,6 +41,7 @@ from src.filters import (
     FilterDiagnostics,
     JobFilter,
 )
+from src.hcltech_urls import hcltech_seen_key
 from src.notifier import (
     MAX_MESSAGE_LEN,
     TelegramNotifier,
@@ -608,7 +609,7 @@ def _fetch_adapter_inventory(
             adapter,
             company,
             is_notified_url=(
-                notified_store.contains_url
+                notified_store.contains_processed_url
                 if notified_store is not None
                 else None
             ),
@@ -674,7 +675,7 @@ def _fetch_jobs_with_recovery(
             if notified_store is not None and isinstance(adapter, WorkdayAdapter):
                 jobs, report = adapter.fetch_jobs_with_report(
                     company,
-                    is_notified_url=notified_store.contains_url,
+                    is_notified_url=notified_store.contains_processed_url,
                 )
             else:
                 jobs, report = adapter.fetch_jobs_with_report(company)
@@ -823,7 +824,7 @@ def _recover_and_retry_fetch(
         ):
             jobs, _ = recovered_adapter.fetch_jobs_with_report(
                 recovered_company,
-                is_notified_url=notified_store.contains_url,
+                is_notified_url=notified_store.contains_processed_url,
             )
         else:
             jobs = _fetch_adapter_inventory(
@@ -867,6 +868,7 @@ def _process_jobs_for_company(
     fetch_missing_descriptions: bool = True,
     detail_queue: CompanyDetailQueue | None = None,
     fetch_detail=None,
+    rejected_jobs: list[Job] | None = None,
 ) -> tuple[list[Job], int, int]:
     """Filter and promote jobs, returning matching jobs and counts."""
     if job_filter.career_focus is True:
@@ -877,6 +879,8 @@ def _process_jobs_for_company(
             detail_queue=detail_queue,
             fetch_detail=fetch_detail,
         )
+        if rejected_jobs is not None:
+            rejected_jobs.extend(report.rejected_jobs)
         if jobs:
             print(f"  [CAREER FOCUS] {jobs[0].company}: requests={report.detail_requests} "
                   f"cache_hits={report.cache_hits} "
@@ -951,6 +955,7 @@ def _print_company_stats(
     skipped_notified: int = 0,
     duplicate_skipped: int = 0,
     assessed: int = 0,
+    skipped_rejected: int = 0,
 ) -> None:
     """Print one compact result line for a company."""
     if promoted_count:
@@ -977,12 +982,13 @@ def _print_company_stats(
             f"seniority={filter_diagnostics.seniority}"
         )
 
-    if skipped_notified or duplicate_skipped or assessed:
+    if skipped_notified or skipped_rejected or duplicate_skipped or assessed:
         summary += (
             " | pipeline "
             f"notified_skipped={skipped_notified} "
             f"duplicates_skipped={duplicate_skipped} "
-            f"assessed={assessed}"
+            f"assessed={assessed} "
+            f"rejected_skipped={skipped_rejected}"
         )
 
     if elapsed_seconds is not None and provider is not None:
@@ -1146,8 +1152,9 @@ def _run_company(
             (
                 candidates,
                 result.jobs_skipped_notified,
+                result.jobs_skipped_rejected,
                 result.duplicate_jobs_skipped,
-            ) = notified_store.filter_new_with_counts(jobs)
+            ) = notified_store.filter_unprocessed_with_counts(jobs)
         result.jobs_assessed = len(candidates)
 
         enrich_method = getattr(type(adapter), "enrich_jobs", None)
@@ -1204,9 +1211,15 @@ def _run_company(
                 lambda job, remaining: adapter.fetch_description(company, job, remaining)
             ) if isinstance(adapter, WorkdayAdapter) else None,
             detail_queue=detail_queue,
+            rejected_jobs=result.rejected_jobs,
         )
 
         result.matching = matching
+        rejected_keys = {hcltech_seen_key(str(job.url)) for job in result.rejected_jobs}
+        result.unrejected_urls = {
+            str(job.url) for job in candidates
+            if hcltech_seen_key(str(job.url)) not in rejected_keys
+        }
         result.direct_count = (
             direct_count
         )
@@ -1577,6 +1590,26 @@ def _record_selection_diagnostics(
             result.new_unique_urls += 1
 
 
+def _persist_rejections(results: list[CompanyRunResult], store: SeenStore) -> None:
+    successful = [result for result in results if result.success]
+    protected = {
+        hcltech_seen_key(url)
+        for result in successful
+        for url in result.unrejected_urls
+    }
+    protected.update(
+        hcltech_seen_key(str(job.url))
+        for result in successful
+        for job in result.matching
+    )
+    rejected = [
+        job for result in successful for job in result.rejected_jobs
+        if hcltech_seen_key(str(job.url)) not in protected
+    ]
+    store.mark_rejected(rejected)
+    print(f"Confirmed rejections recorded: {len({hcltech_seen_key(str(job.url)) for job in rejected})}")
+
+
 def _print_selection_summary(
     results: list[CompanyRunResult],
     all_matching: list[Job],
@@ -1746,6 +1779,7 @@ def main() -> None:
                 result.jobs_skipped_notified,
                 result.duplicate_jobs_skipped,
                 result.jobs_assessed,
+                skipped_rejected=result.jobs_skipped_rejected,
             )
 
             if result.coverage_status == "partial":
@@ -1780,6 +1814,8 @@ def main() -> None:
         if result.success
         for job in result.matching
     ]
+
+    _persist_rejections(results, store)
 
     new_jobs = store.filter_new(
         all_matching

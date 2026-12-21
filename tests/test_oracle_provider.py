@@ -265,7 +265,7 @@ def test_oracle_detail_request_uses_candidate_experience_details_finder(mock_get
         company, company.provider.config.sites[0], "210817306"
     )
 
-    assert description == "Build Java services and APIs."
+    assert description == ("Build Java services and APIs.", False)
     assert mock_get.call_args.kwargs["params"]["finder"] == (
         'ById;Id="210817306",siteNumber=CX_1'
     )
@@ -285,6 +285,7 @@ def test_oracle_parse_keeps_listing_description_fields():
     }]}, company)[0]
 
     assert job.description == "Java engineering role.\n\nBuild Java services."
+    assert job.description_incomplete
 
 
 @patch.object(OracleAdapter, "_request_job_detail")
@@ -303,11 +304,29 @@ def test_oracle_enriches_unnotified_jobs_and_preserves_inventory_order(mock_deta
         company=company.name, location="Mumbai, India",
         url="https://example.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/careers/job/210805440",
     )
-    mock_detail.side_effect = ["Java and React services.", None]
+    mock_detail.side_effect = lambda company, site, job_id: (
+        ("Java and React services.", False)
+        if job_id == first.id else (None, True)
+    )
 
     result = OracleAdapter().enrich_jobs([first, second], company)
 
     assert [job.id for job in result] == [first.id, second.id]
     assert result[0].description == "Java and React services."
+    assert not result[0].description_incomplete
     assert result[1].description is None
     assert mock_detail.call_count == 2
+
+
+@patch("src.providers.oracle.requests.get")
+def test_oracle_detail_short_description_is_incomplete(mock_get):
+    response = Mock(status_code=200)
+    response.json.return_value = {"items": [{
+        "Id": "210817306", "ShortDescriptionStr": "Engineering opportunity.",
+    }]}
+    mock_get.return_value = response
+    company = _company()
+
+    assert OracleAdapter()._request_job_detail(
+        company, company.provider.config.sites[0], "210817306"
+    ) == ("Engineering opportunity.", True)

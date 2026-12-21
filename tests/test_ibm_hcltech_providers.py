@@ -890,6 +890,7 @@ def test_ibm_parse():
     assert jobs[0].remote is False
     assert jobs[0].department == "Software Engineering"
     assert jobs[0].description == "Full posting body with requirements."
+    assert not jobs[0].description_incomplete
 
 
 def test_ibm_parse_falls_back_to_search_description_excerpt():
@@ -903,6 +904,7 @@ def test_ibm_parse_falls_back_to_search_description_excerpt():
     jobs = IBMAdapter().parse(raw, company("ibm"))
 
     assert jobs[0].description == "Short IBM search excerpt."
+    assert jobs[0].description_incomplete
 
 
 def test_ibm_invalid_url():

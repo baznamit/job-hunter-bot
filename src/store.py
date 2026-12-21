@@ -3,9 +3,8 @@ src.store
 ---------
 Persistent "seen jobs" store backed by data/seen.json.
 
-Keyed by Job URL (unique across all companies and ATS providers). On every
-bot run, only jobs NOT in the store are notified; then all notified jobs are
-marked seen so they are never re-sent.
+Keyed by Job URL (unique across all companies and ATS providers). Delivered
+jobs and conclusively rejected jobs are stored separately.
 
 The file is committed back to the repo after each run (see the scheduled
 workflow) so state survives across stateless GitHub Actions runs.
@@ -24,10 +23,16 @@ class SeenStore:
 
     def __init__(self, path: Path) -> None:
         self._path = path
-        self._seen: set[str] = self._load()
+        data = self._load()
+        self._seen: set[str] = set(data.get("seen", []))
+        self._rejected: set[str] = set(data.get("rejected", []))
         self._seen_keys = {
             hcltech_seen_key(url)
             for url in self._seen
+        }
+        self._rejected_keys = {
+            hcltech_seen_key(url)
+            for url in self._rejected
         }
 
     # ── Public API ────────────────────────────────────────────────────────────
@@ -46,34 +51,50 @@ class SeenStore:
         Counts are (already notified, duplicate records). Jobs are marked
         notified only by ``mark_seen`` after successful delivery.
         """
+        result, notified, _, duplicates = self._filter_with_counts(jobs)
+        return result, notified, duplicates
+
+    def filter_unprocessed_with_counts(
+        self, jobs: list[Job],
+    ) -> tuple[list[Job], int, int, int]:
+        """Skip both delivered and conclusively rejected jobs."""
+        return self._filter_with_counts(jobs, include_rejected=True)
+
+    def _filter_with_counts(
+        self, jobs: list[Job], *, include_rejected: bool = False,
+    ) -> tuple[list[Job], int, int, int]:
         result = []
         notified_keys = set(self._seen_keys)
-        candidates = set(notified_keys)
+        rejected_keys = self._rejected_keys if include_rejected else set()
         encountered: set[str] = set()
         already_notified = 0
+        already_rejected = 0
         duplicates = 0
 
         for job in jobs:
             key = self._key(job)
-            if key in candidates:
-                if key in encountered:
-                    duplicates += 1
-                elif key in notified_keys:
-                    already_notified += 1
-                else:
-                    duplicates += 1
-                encountered.add(key)
+            if key in encountered:
+                duplicates += 1
                 continue
-            candidates.add(key)
             encountered.add(key)
+            if key in notified_keys:
+                already_notified += 1
+                continue
+            if key in rejected_keys:
+                already_rejected += 1
+                continue
             result.append(job)
 
-        return result, already_notified, duplicates
+        return result, already_notified, already_rejected, duplicates
 
     def contains_url(self, url: str) -> bool:
         """Return whether the canonical URL is already in seen history."""
         key = hcltech_seen_key(url)
         return key in self._seen_keys
+
+    def contains_processed_url(self, url: str) -> bool:
+        key = hcltech_seen_key(url)
+        return key in self._seen_keys or key in self._rejected_keys
 
     def mark_seen(self, jobs: list[Job]) -> None:
         """Record jobs as seen and persist to disk immediately."""
@@ -89,6 +110,22 @@ class SeenStore:
         self._seen = updated
         self._seen_keys = existing_keys
 
+    def mark_rejected(self, jobs: list[Job]) -> None:
+        """Persist confirmed rejections without recording them as delivered."""
+        updated = set(self._rejected)
+        existing_keys = set(self._rejected_keys)
+        for job in jobs:
+            key = self._key(job)
+            if key in existing_keys or key in self._seen_keys:
+                continue
+            updated.add(key)
+            existing_keys.add(key)
+        if updated == self._rejected:
+            return
+        self._persist(rejected=updated)
+        self._rejected = updated
+        self._rejected_keys = existing_keys
+
     @property
     def count(self) -> int:
         return len(self._seen)
@@ -102,16 +139,21 @@ class SeenStore:
     def _key(job: Job) -> str:
         return hcltech_seen_key(job.url)
 
-    def _load(self) -> set[str]:
+    def _load(self) -> dict:
         if not self._path.exists():
-            return set()
-        data = json.loads(self._path.read_text(encoding="utf-8"))
-        return set(data.get("seen", []))
+            return {}
+        return json.loads(self._path.read_text(encoding="utf-8"))
 
-    def _persist(self, seen: set[str] | None = None) -> None:
+    def _persist(
+        self, seen: set[str] | None = None, rejected: set[str] | None = None,
+    ) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
+        data = {"seen": sorted(self._seen if seen is None else seen)}
+        rejected_urls = self._rejected if rejected is None else rejected
+        if rejected_urls:
+            data["rejected"] = sorted(rejected_urls)
         payload = json.dumps(
-            {"seen": sorted(self._seen if seen is None else seen)},
+            data,
             indent=2,
         ) + "\n"
         temporary_path = None

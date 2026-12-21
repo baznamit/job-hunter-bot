@@ -6,6 +6,13 @@ A Python bot that checks configured company career sites for relevant software e
 
 Run the bot with `python -m src.main`. It loads company and filter settings from `config/`, fetches listings from supported job-board providers, filters and deduplicates results, then sends new matches to Telegram when credentials are configured. Run state is stored in `data/`.
 
+`data/seen.json` keeps delivered URLs in `seen` and confirmed rejections in
+`rejected`. Both are skipped in later runs; missing or known incomplete
+descriptions and unresolved locations remain eligible for retry when they
+prevent a decision. Rejections
+are permanent even if the posting or filter settings later change. To reassess
+them, remove the relevant URLs from `rejected` without changing `seen`.
+
 ## Get started
 
 The project is tested with Python 3.15. Install dependencies, run tests, and start the bot:

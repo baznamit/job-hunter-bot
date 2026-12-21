@@ -197,6 +197,7 @@ def test_description_evidence_reports_minimum_experience_only():
 
     assert "Skills: Core-java-, -Spring-boot, -Hibernate, -Angular" in job.description
     assert "Minimum experience: 2 years" in job.description
+    assert job.description_incomplete
     # The range's upper bound (4) must not be mistaken for the requirement.
     assert minimum_required_years(job.title, job.description) == 2.0
 

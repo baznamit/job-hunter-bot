@@ -66,6 +66,40 @@ def test_filter_new_with_counts_does_not_persist_unnotified_jobs(store):
     assert store.count == 0
 
 
+def test_rejections_persist_separately_and_skip_future_processing(tmp_path):
+    path = tmp_path / "seen.json"
+    notified = _job("https://example.com/jobs/notified")
+    rejected = _job("https://example.com/jobs/rejected")
+    pending = _job("https://example.com/jobs/pending")
+    store = SeenStore(path)
+    store.mark_seen([notified])
+    store.mark_rejected([rejected])
+
+    fresh = SeenStore(path)
+    assert fresh.filter_unprocessed_with_counts(
+        [notified, rejected, rejected, pending]
+    ) == ([pending], 1, 1, 1)
+    assert fresh.contains_processed_url(str(rejected.url))
+    assert not fresh.contains_url(str(rejected.url))
+    assert fresh.filter_new([rejected]) == [rejected]
+    assert json.loads(path.read_text()) == {
+        "seen": [str(notified.url)], "rejected": [str(rejected.url)],
+    }
+
+
+def test_rejection_persistence_failure_preserves_state(tmp_path):
+    from unittest.mock import patch
+
+    store = SeenStore(tmp_path / "seen.json")
+    job = _job("https://example.com/jobs/rejected")
+    with patch("src.store.os.replace", side_effect=OSError("disk full")):
+        with pytest.raises(OSError, match="disk full"):
+            store.mark_rejected([job])
+
+    assert not store.contains_processed_url(str(job.url))
+    assert not (tmp_path / "seen.json").exists()
+
+
 # ── mark_seen + persistence ───────────────────────────────────────────────────
 
 def test_mark_seen_persists_to_disk(tmp_path):

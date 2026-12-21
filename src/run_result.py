@@ -12,11 +12,14 @@ class CompanyRunResult:
 
     jobs_fetched: int = 0
     jobs_skipped_notified: int = 0
+    jobs_skipped_rejected: int = 0
     duplicate_jobs_skipped: int = 0
     jobs_assessed: int = 0
     matching: list[Job] = field(
         default_factory=list
     )
+    rejected_jobs: list[Job] = field(default_factory=list)
+    unrejected_urls: set[str] = field(default_factory=set)
 
     direct_count: int = 0
     promoted_count: int = 0

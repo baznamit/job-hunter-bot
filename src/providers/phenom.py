@@ -363,6 +363,7 @@ class PhenomAdapter(ProviderAdapter):
                         record.get("descriptionTeaser")
                         or record.get("description")
                     ),
+                    description_incomplete=bool(record.get("descriptionTeaser")),
                     tech_tags=[
                         str(tag)
                         for tag in tech_tags

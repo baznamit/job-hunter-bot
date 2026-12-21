@@ -319,6 +319,10 @@ class InfosysAdapter(ProviderAdapter):
                     ),
                     remote=False,
                     description=self._description(item),
+                    description_incomplete=not (
+                        isinstance(item.get("postingDescription"), str)
+                        and item["postingDescription"].strip()
+                    ),
                     source_metadata=item,
                     role_designation=(
                         item["roleDesignation"].strip() or None

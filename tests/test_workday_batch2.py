@@ -889,6 +889,11 @@ def test_workday_fetch_receives_notified_url_predicate(tmp_path):
         ),
     )
     store.mark_seen([notified_job])
+    rejected_job = notified_job.model_copy(update={
+        "id": "rejected",
+        "url": "https://test.wd1.myworkdayjobs.com/en-US/Careers/job/IN-MH-MUMBAI/rejected",
+    })
+    store.mark_rejected([rejected_job])
     recovery = MagicMock()
     recovery.should_attempt.return_value = (True, None)
     report = WorkdayCoverageReport()
@@ -909,6 +914,7 @@ def test_workday_fetch_receives_notified_url_predicate(tmp_path):
 
     predicate = fetch.call_args.kwargs["is_notified_url"]
     assert predicate(str(notified_job.url)) is True
+    assert predicate(str(rejected_job.url)) is True
     assert jobs == []
     assert returned_report is report
 

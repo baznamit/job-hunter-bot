@@ -45,6 +45,24 @@ def test_duckcreek_multiple_locations():
     assert location == "Mumbai, India | Bengaluru, India"
 
 
+def test_workday_unresolved_site_codes_are_marked_incomplete():
+    adapter = WorkdayAdapter()
+    posting = {
+        "title": "Java Engineer",
+        "externalPath": "/job/Java-Engineer",
+        "locationsText": "IN-MH-MUMBAI-SITE",
+    }
+    job = adapter._parse_item(
+        posting, SimpleNamespace(name="Example"), "https://example.com", "careers",
+    )
+    assert job.location_unresolved
+    posting["_resolved_location"] = "Mumbai, India"
+    resolved = adapter._parse_item(
+        posting, SimpleNamespace(name="Example"), "https://example.com", "careers",
+    )
+    assert not resolved.location_unresolved
+
+
 def test_bakerhughes_country_coded_locations():
     data = {
         "jobPostingInfo": {

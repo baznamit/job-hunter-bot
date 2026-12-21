@@ -66,12 +66,17 @@ class OracleAdapter(ProviderAdapter):
                 parts.append(value.strip())
         return "\n\n".join(parts) or None
 
+    @staticmethod
+    def _description_incomplete(item: dict) -> bool:
+        description = item.get("ExternalDescriptionStr")
+        return not isinstance(description, str) or not description.strip()
+
     def _request_job_detail(
         self,
         company: Company,
         site: OracleSiteConfig,
         job_id: str,
-    ) -> str | None:
+    ) -> tuple[str | None, bool]:
         api_host = company.provider.config.api_host or company.provider.config.host
         url = (
             f"https://{api_host}/hcmRestApi/resources/latest/"
@@ -88,11 +93,11 @@ class OracleAdapter(ProviderAdapter):
         data = response.json()
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list) or not items:
-            return None
+            return None, True
         item = items[0]
         if not isinstance(item, dict) or str(item.get("Id")) != job_id:
-            return None
-        return self._description_from_posting(item)
+            return None, True
+        return self._description_from_posting(item), self._description_incomplete(item)
 
     def enrich_jobs(
         self,
@@ -118,15 +123,16 @@ class OracleAdapter(ProviderAdapter):
             except (ValueError, IndexError):
                 site = None
             if site is None:
-                return index, None
-            return index, self._request_job_detail(company, site, job.id)
+                return index, None, True
+            description, incomplete = self._request_job_detail(company, site, job.id)
+            return index, description, incomplete
 
         enriched = list(jobs)
         with ThreadPoolExecutor(max_workers=_DETAIL_WORKERS) as executor:
             futures = [executor.submit(fetch, index, job) for index, job in enumerate(jobs)]
             for future in as_completed(futures):
                 try:
-                    index, description = future.result()
+                    index, description, incomplete = future.result()
                 except Exception as exc:
                     self._emit_diagnostic(
                         f"[ORACLE] company={company.id} phase=detail "
@@ -135,7 +141,10 @@ class OracleAdapter(ProviderAdapter):
                     continue
                 if description:
                     enriched[index] = enriched[index].model_copy(
-                        update={"description": description}
+                        update={
+                            "description": description,
+                            "description_incomplete": incomplete,
+                        }
                     )
         return enriched
 
@@ -541,6 +550,7 @@ class OracleAdapter(ProviderAdapter):
                         ),
                         department=department,
                         description=self._description_from_posting(item),
+                        description_incomplete=self._description_incomplete(item),
                     )
                 )
 

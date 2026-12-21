@@ -88,6 +88,35 @@ def test_failed_description_fetch_leaves_unseen_job_retryable(tmp_path):
     fetch.assert_called_once_with(candidate)
 
 
+def test_incomplete_description_does_not_confirm_missing_stack():
+    candidate = job(description="Join our engineering team.").model_copy(
+        update={"description_incomplete": True}
+    )
+    _, _, _, report = select_jobs([candidate], JobFilter())
+    assert report.outcomes["stack_unconfirmed"] == 1
+    assert report.rejected_jobs == []
+
+
+def test_fetched_description_can_confirm_missing_stack_after_incomplete_inventory():
+    candidate = job().model_copy(update={"description_incomplete": True})
+    with patch("src.career_focus._fetch_description", return_value="COBOL applications"):
+        _, _, _, report = select_jobs([candidate], JobFilter())
+    assert report.rejected_jobs == [candidate]
+
+
+def test_budget_deferred_jobs_are_not_confirmed_rejections(tmp_path, monkeypatch):
+    from src.detail_queue import DetailQueue
+
+    candidates = [job(index=i) for i in range(6)]
+    monkeypatch.setattr("src.detail_queue.time", lambda: 100)
+    queue = DetailQueue(tmp_path / "details.json")
+    with patch("src.career_focus._fetch_description", return_value="COBOL applications"):
+        _, _, _, report = select_jobs(candidates, JobFilter(), detail_queue=queue.company("a"))
+
+    assert [candidate.id for candidate in report.rejected_jobs] == ["0", "1", "2", "3", "4"]
+    assert report.detail_budget_exhausted == 1
+
+
 def test_smartrecruiters_description_uses_public_posting_detail_api():
     job = Job(
         id="744000167593609",

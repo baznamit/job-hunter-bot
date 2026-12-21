@@ -73,6 +73,7 @@ class FocusReport:
     detail_cooldown: int = 0
     description_fetch_failures: int = 0
     outcomes: Counter = field(default_factory=Counter)
+    rejected_jobs: list[Job] = field(default_factory=list)
 
 
 def _plain(text: str) -> str:
@@ -223,6 +224,72 @@ def _fetch_description(job: Job) -> str | None:
         return None
 
 
+def _preliminary_rejection(
+    job: Job,
+    job_filter: "JobFilter",
+    *,
+    require_location: bool = True,
+) -> str | None:
+    if not (
+        ROLE.search(job.title)
+        or (job.role_designation and (
+            ROLE.search(job.role_designation)
+            or (
+                re.search(r"\b(?:consultant|technologist)\b", job.title, re.I)
+                and set(_tags(job.title)) & {"Java", "Python", "React"}
+            )
+        ))
+    ):
+        return (
+            "title_unverified"
+            if not job.title.strip() or job.title.strip().casefold() in {"unknown", "n/a"}
+            else "role"
+        )
+    if not job_filter._exclude_keyword_match(job.title):
+        return "excluded"
+    if not job_filter._seniority_match(job.title):
+        return "seniority"
+    if require_location and not job_filter._location_match(job.location):
+        location = job.location.strip()
+        if (
+            job.location_unresolved
+            or not location
+            or re.search(
+                r"\b(?:unknown|unspecified|unavailable|multiple|various|"
+                r"worldwide|global|tbd|not specified|not available|"
+                r"not disclosed)\b|\bn/?a\b|^\d+\s+locations?\s*$",
+                location,
+                re.I,
+            )
+        ):
+            return "location_unverified"
+        return "location"
+    return None
+
+
+def _partition_candidates(
+    jobs: list[Job],
+    job_filter: "JobFilter",
+    *,
+    require_location: bool = True,
+) -> tuple[list[Job], list[Job]]:
+    candidates = []
+    rejected = []
+    for job in jobs:
+        reason = _preliminary_rejection(
+            job, job_filter, require_location=require_location,
+        )
+        if reason is None:
+            candidates.append(job)
+        elif reason in {"role", "excluded", "seniority", "location"}:
+            rejected.append(job)
+    candidates.sort(key=lambda job: (
+        not ("Java" in _tags(job.title) and FULL_STACK.search(job.title)),
+        not bool(_tags(job.title)),
+    ))
+    return candidates, rejected
+
+
 def candidate_jobs(
     jobs: list[Job],
     job_filter: "JobFilter",
@@ -230,29 +297,9 @@ def candidate_jobs(
     require_location: bool = True,
 ) -> list[Job]:
     """Return ordered role candidates that may need provider detail."""
-    candidates = [
-        job for job in jobs
-        if (
-            ROLE.search(job.title)
-            or (job.role_designation and (
-                ROLE.search(job.role_designation)
-                or (
-                    re.search(r"\b(?:consultant|technologist)\b", job.title, re.I)
-                    and set(_tags(job.title)) & {"Java", "Python", "React"}
-                )
-            ))
-        )
-        and (
-            not require_location
-            or job_filter._location_match(job.location)
-        )
-        and job_filter._exclude_keyword_match(job.title)
-        and job_filter._seniority_match(job.title)
-    ]
-    candidates.sort(key=lambda job: (
-        not ("Java" in _tags(job.title) and FULL_STACK.search(job.title)),
-        not bool(_tags(job.title)),
-    ))
+    candidates, _ = _partition_candidates(
+        jobs, job_filter, require_location=require_location,
+    )
     return candidates
 
 
@@ -265,7 +312,7 @@ def select_jobs(
     fetch_detail: Callable[[Job, int], tuple[str | None, int, float]] | None = None,
 ) -> tuple[list[Job], int, int, FocusReport]:
     report = FocusReport()
-    candidates = candidate_jobs(jobs, job_filter)
+    candidates, report.rejected_jobs = _partition_candidates(jobs, job_filter)
     scheduled = (
         detail_queue.select([str(job.url) for job in candidates if not job.description], DETAIL_LIMIT)
         if detail_queue is not None and fetch_missing_descriptions else None
@@ -276,12 +323,15 @@ def select_jobs(
     for job in candidates:
         key = str(job.url)
         description = job.description
+        description_incomplete = job.description_incomplete
         fetched_now = False
         retry_after = 0.0
         if not description and fetch_missing_descriptions:
             if key in cache:
                 report.cache_hits += 1
                 description = cache[key]
+                if description:
+                    description_incomplete = False
             elif report.detail_requests < DETAIL_LIMIT and (scheduled is None or key in scheduled):
                 if fetch_detail is None:
                     description, attempts = _fetch_description(job), 1
@@ -292,6 +342,8 @@ def select_jobs(
                 report.detail_requests += attempts
                 cache[key] = description
                 fetched_now = True
+                if description:
+                    description_incomplete = False
                 if not description:
                     report.description_fetch_failures += 1
             elif detail_queue is not None and detail_queue.cooling_down(key):
@@ -316,4 +368,9 @@ def select_jobs(
         if enriched is not None:
             matching.append(enriched)
             direct += job_filter.should_include(job)
+        elif reason == "over_5" or (
+            reason == "stack_unconfirmed" and not description_incomplete
+            and description and _plain(description).strip()
+        ):
+            report.rejected_jobs.append(job)
     return matching, direct, len(matching) - direct, report

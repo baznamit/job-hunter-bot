@@ -92,6 +92,7 @@ def test_parse_phenom_job():
     assert job.department == "Internal Information Technology"
     assert job.employment_type == "Permanent"
     assert job.description == "Build Java applications."
+    assert job.description_incomplete
     assert job.tech_tags == ["java", "spring boot"]
     assert job.posted_at is not None
     assert JobFilter().should_include(job)
