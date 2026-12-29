@@ -1,5 +1,7 @@
 from unittest.mock import Mock, patch
 
+import pytest
+
 from models.company import (
     Company,
     CompanyCategory,
@@ -8,6 +10,8 @@ from models.company import (
     ProviderStatus,
     ProviderType,
 )
+from src.career_focus import select_jobs
+from src.filters import JobFilter
 from src.providers.zoho_recruit import (
     ZohoRecruitAdapter,
 )
@@ -163,3 +167,78 @@ def test_zoho_recruit_fetches_jobs(
         "pagename": "Careers",
         "source": "CareerSite",
     }
+
+
+def _listing(excerpt) -> dict:
+    return {
+        "code": "SUCCESS",
+        "data": [
+            {
+                "id": "80238000222960288",
+                "Posting_Title": "Software Engineer",
+                "City": "Mumbai",
+                "Country": "India",
+                "Job_Description": excerpt,
+                "$url": (
+                    "https://careers.wissen.com/jobs/Careers/"
+                    "80238000222960288/Software-Engineer"
+                ),
+            }
+        ],
+    }
+
+
+def test_zoho_recruit_maps_listing_excerpt_as_incomplete():
+    jobs = ZohoRecruitAdapter().parse(
+        _listing("  We are hiring Java developers with Spring Boot...  "),
+        _company(),
+    )
+
+    assert jobs[0].description == (
+        "We are hiring Java developers with Spring Boot..."
+    )
+    assert jobs[0].description_incomplete is True
+
+
+@pytest.mark.parametrize("value", [None, "", "   ", 7, ["x"]])
+def test_zoho_recruit_ignores_missing_or_malformed_excerpt(value):
+    jobs = ZohoRecruitAdapter().parse(_listing(value), _company())
+
+    assert len(jobs) == 1
+    assert jobs[0].description is None
+    assert jobs[0].description_incomplete is False
+
+
+def test_zoho_recruit_excerpt_confirms_stack_without_requests():
+    jobs = ZohoRecruitAdapter().parse(
+        _listing("We are hiring Java developers with Spring Boot..."),
+        _company(),
+    )
+
+    with patch("src.career_focus._fetch_description") as page_fetch:
+        matching, _, _, report = select_jobs(
+            jobs,
+            JobFilter(career_focus=True),
+            fetch_missing_descriptions=False,
+        )
+
+    page_fetch.assert_not_called()
+    assert [job.tech_tags for job in matching] == [["Java", "Spring Boot"]]
+    assert report.rejected_jobs == []
+
+
+def test_zoho_recruit_excerpt_without_stack_is_never_a_persisted_rejection():
+    jobs = ZohoRecruitAdapter().parse(
+        _listing("Join our growing engineering team in Mumbai to work on..."),
+        _company(),
+    )
+
+    matching, _, _, report = select_jobs(
+        jobs,
+        JobFilter(career_focus=True),
+        fetch_missing_descriptions=False,
+    )
+
+    assert matching == []
+    assert report.outcomes["stack_unconfirmed"] == 1
+    assert report.rejected_jobs == []

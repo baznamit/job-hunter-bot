@@ -14,7 +14,28 @@ class ZohoRecruitAdapter(
     ProviderAdapter
 ):
     provider_name = "Zoho Recruit"
-    description_fetch = "page"
+    # Posting pages are a client-rendered app with no JSON-LD; the listing
+    # excerpt is the only public description source.
+    description_fetch = "none"
+
+    @staticmethod
+    def _excerpt(
+        item: dict,
+    ) -> str | None:
+        # Job_Description in the career-site listing is a short plain-text
+        # excerpt (~150 chars), so it can confirm a stack but must never
+        # justify a stack_unconfirmed rejection.
+        value = item.get(
+            "Job_Description"
+        )
+
+        if (
+            isinstance(value, str)
+            and value.strip()
+        ):
+            return value.strip()
+
+        return None
 
     def _fetch_raw(
         self,
@@ -165,6 +186,10 @@ class ZohoRecruitAdapter(
                 except ValueError:
                     pass
 
+            excerpt = self._excerpt(
+                item
+            )
+
             jobs.append(
                 Job(
                     id=job_id,
@@ -181,6 +206,10 @@ class ZohoRecruitAdapter(
                             or ""
                         ).strip()
                         or None
+                    ),
+                    description=excerpt,
+                    description_incomplete=(
+                        excerpt is not None
                     ),
                 )
             )

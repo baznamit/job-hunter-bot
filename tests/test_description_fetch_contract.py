@@ -13,6 +13,7 @@ from src.providers.darwinbox import DarwinboxAdapter
 from src.providers.keka import KekaAdapter
 from src.providers.ripplehire import RippleHireAdapter
 from src.providers.workday import WorkdayAdapter
+from src.providers.zoho_recruit import ZohoRecruitAdapter
 
 _DESCRIPTION = "Build Java Spring Boot microservices. Requires 3 years of experience."
 
@@ -67,6 +68,7 @@ def test_every_adapter_declares_its_description_source(adapter_type):
         (WorkdayAdapter, "provider"),
         (DarwinboxAdapter, "none"),
         (RippleHireAdapter, "none"),
+        (ZohoRecruitAdapter, "none"),
         (KekaAdapter, "page"),
     ],
 )
