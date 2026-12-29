@@ -1,12 +1,9 @@
 from unittest.mock import patch
 
-import pytest
-
 from models import Job
 from src.description_diagnostics import (
     DescriptionPromotionReport,
     _candidate_score,
-    classify_workday_candidate_title,
     enrich_near_misses,
     find_signals,
     promotable_jobs,
@@ -266,34 +263,6 @@ def test_enrichment_limit_is_applied_after_ranking(
     assert (
         results[0].job.title
         == "Computer Scientist II"
-    )
-
-
-@pytest.mark.parametrize(
-    ("title", "expected"),
-    [
-        ("Java Software Engineer", "direct_title_possible"),
-        (
-            "Computer Scientist II",
-            "description_promotion_possible",
-        ),
-        ("Software Engineer Intern", "selection_inert"),
-        ("Staff Backend Engineer", "selection_inert"),
-        ("Account Executive", "selection_inert"),
-        ("", "unknown"),
-        (None, "unknown"),
-    ],
-)
-def test_workday_candidate_title_classification(
-    title,
-    expected,
-):
-    assert (
-        classify_workday_candidate_title(
-            title,
-            JobFilter(),
-        )
-        == expected
     )
 
 

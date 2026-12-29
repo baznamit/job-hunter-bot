@@ -396,8 +396,21 @@ class JobFilter:
         )
 
     def _seniority_match(self, title: str) -> bool:
+        """
+        Reject excluded levels as whole words, allowing plural/agent forms.
+
+        Examples:
+            "Lead Engineer", "Team Leader", "Directors" -> rejected
+            "Cloud Architecture", "Headless CMS", "Staffing" -> NOT rejected
+        """
         title = title.lower()
-        return not any(level in title for level in self.excluded_levels)
+        return not any(
+            re.search(
+                rf"(?<!\w){re.escape(level)}(?:s|ers?)?(?!\w)",
+                title,
+            )
+            for level in self.excluded_levels
+        )
 
     def is_useful_near_miss(
         self,

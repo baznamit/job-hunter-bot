@@ -31,13 +31,16 @@ TECH = {
     "GCP": r"gcp|google cloud(?: platform)?",
     "Kubernetes": r"kubernetes",
     "Terraform": r"terraform",
-    ".NET": r"\.net",
+    ".NET": r"(?:asp|vb)?\.net",
     "C#": r"c\#",
 }
 TECH_PATTERNS = {
     name: re.compile(r"(?<![\w#])(?:" + pattern + r")(?![\w#])", re.I)
     for name, pattern in TECH.items()
 }
+# Spring Boot is a Java framework, so it is Java evidence even when the
+# posting never names the language.
+JAVA_EVIDENCE = {"Java", "Spring Boot"}
 FRONTEND = {"Angular", "React"}
 CLOUD = {"AWS", "Azure", "GCP", "Kubernetes", "Terraform"}
 FULL_STACK = re.compile(r"\bfull[\s-]*stack\b", re.I)
@@ -56,6 +59,19 @@ OPTIONAL = re.compile(r"\b(?:preferred|nice to have|desirable|bonus|good to have
 REQUIRED = re.compile(r"\b(?:required|requirements|must have|mandatory|minimum|basic qualifications)\b", re.I)
 EXPERIENCE = re.compile(
     r"\b(?:experience|minimum|hands-on|applied|relevant|professional|required)\b",
+    re.I,
+)
+# Sentences about the employer's own history ("we have 25 years of experience
+# serving clients") are not candidate requirements.
+ORGANIZATION_HISTORY = re.compile(
+    r"\b(?:we|we've|we're|our|founded|established|legacy|heritage|track record)\b"
+    r"|\b(?:company|firm|organi[sz]ation|group|bank)\s+(?:has|have|with|brings)\b",
+    re.I,
+)
+CANDIDATE_REQUIREMENT = re.compile(
+    r"\b(?:you|your|candidates?|applicants?|someone|individual|ideal|"
+    r"looking for|seeking|require[sd]?|requirements?|must|minimum|at least|"
+    r"qualifications?)\b",
     re.I,
 )
 WORKDAY = re.compile(r"(?P<tenant>[\w-]+)\.wd\d+\.myworkdayjobs\.com")
@@ -96,6 +112,8 @@ def minimum_required_years(title: str, description: str) -> float | None:
             continue
         if not EXPERIENCE.search(line):
             continue
+        if ORGANIZATION_HISTORY.search(line) and not CANDIDATE_REQUIREMENT.search(line):
+            continue
         # Degree or experience is an alternative route.
         if re.search(r"\b(?:degree|bachelor|master)\b.{0,100}\bor\b", line, re.I):
             continue
@@ -115,13 +133,15 @@ def assess(job: Job, description: str | None) -> tuple[Job | None, str]:
     # A technology named in the title is positive evidence on its own. Requiring
     # a description to confirm a title-tagged Java role can drop genuine jobs
     # when an ATS page does not expose its description.
-    explicit_java = "Java" in title_tags
+    explicit_java = bool(JAVA_EVIDENCE & title_tags)
+    described_java = bool(JAVA_EVIDENCE & found)
     java_full_stack = explicit_java or (
-        "Java" in found and (FRONTEND & found or FULL_STACK.search(text))
+        described_java and (FRONTEND & found or FULL_STACK.search(text))
     )
     if java_full_stack:
         rank = 0
-    elif "Java" in title_tags:
+    elif described_java:
+        # Description-confirmed Java backend role without frontend evidence.
         rank = 1
     elif FULL_STACK.search(job.title):
         # Preserve explicit full-stack roles when ATS descriptions are absent
@@ -224,31 +244,60 @@ def _fetch_description(job: Job) -> str | None:
         return None
 
 
+def _title_rejection(
+    title: str,
+    role_designation: str | None,
+    job_filter: "JobFilter",
+) -> str | None:
+    if not (
+        ROLE.search(title)
+        or (role_designation and (
+            ROLE.search(role_designation)
+            or (
+                re.search(r"\b(?:consultant|technologist)\b", title, re.I)
+                and set(_tags(title)) & (JAVA_EVIDENCE | {"Python", "React"})
+            )
+        ))
+    ):
+        return (
+            "title_unverified"
+            if not title.strip() or title.strip().casefold() in {"unknown", "n/a"}
+            else "role"
+        )
+    if not job_filter._exclude_keyword_match(title):
+        return "excluded"
+    if not job_filter._seniority_match(title):
+        return "seniority"
+    return None
+
+
+def classify_workday_candidate_title(
+    title: object,
+    job_filter: "JobFilter",
+) -> str:
+    """Classify a Workday title before location enrichment.
+
+    Uses the same title rules as selection, so enrichment is skipped only
+    for titles that selection would reject regardless of location.
+    """
+    if not isinstance(title, str) or not title.strip():
+        return "unknown"
+    if _title_rejection(title, None, job_filter) is not None:
+        return "selection_inert"
+    if _tags(title) or FULL_STACK.search(title):
+        return "direct_title_possible"
+    return "description_promotion_possible"
+
+
 def _preliminary_rejection(
     job: Job,
     job_filter: "JobFilter",
     *,
     require_location: bool = True,
 ) -> str | None:
-    if not (
-        ROLE.search(job.title)
-        or (job.role_designation and (
-            ROLE.search(job.role_designation)
-            or (
-                re.search(r"\b(?:consultant|technologist)\b", job.title, re.I)
-                and set(_tags(job.title)) & {"Java", "Python", "React"}
-            )
-        ))
-    ):
-        return (
-            "title_unverified"
-            if not job.title.strip() or job.title.strip().casefold() in {"unknown", "n/a"}
-            else "role"
-        )
-    if not job_filter._exclude_keyword_match(job.title):
-        return "excluded"
-    if not job_filter._seniority_match(job.title):
-        return "seniority"
+    reason = _title_rejection(job.title, job.role_designation, job_filter)
+    if reason is not None:
+        return reason
     if require_location and not job_filter._location_match(job.location):
         location = job.location.strip()
         if (

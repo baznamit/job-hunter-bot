@@ -230,6 +230,46 @@ def test_lead_is_still_rejected_by_seniority(f):
     assert result.reason == RejectionReason.SENIORITY
 
 
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Lead Software Engineer",
+        "Tech Lead - Java",
+        "Team Leader, Java Development",
+        "Java Developer - Senior/Lead",
+        "Staff Software Engineer",
+        "Principal Engineer",
+        "Head of Engineering",
+        "Engineering Manager",
+        "Sr.Manager - Technology",
+        "Solution Architect",
+        "Software Architects",
+        "Director, Software Engineering",
+        "VP of Engineering",
+        "AVP - Java Developer",
+        "SVP, Platform Engineering",
+        "Assistant Vice President - Java",
+    ],
+)
+def test_seniority_rejects_excluded_levels_as_words(f, title):
+    assert not f._seniority_match(title)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Java Developer - Cloud Architecture Team",
+        "Headless CMS Java Developer",
+        "Java Developer, Staffing Platform",
+        "Software Engineer - Directory Services",
+        "Java Developer - Leadership Development Program",
+        "Senior Software Engineer",
+    ],
+)
+def test_seniority_ignores_level_words_inside_other_words(f, title):
+    assert f._seniority_match(title)
+
+
 def test_engineer_ii_is_useful_near_miss(f):
     job = _job(
         "Engineer II",

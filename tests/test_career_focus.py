@@ -4,7 +4,14 @@ from unittest.mock import patch
 import pytest
 
 from models import Job
-from src.career_focus import DETAIL_LIMIT, assess, select_jobs
+from src.career_focus import (
+    DETAIL_LIMIT,
+    _tags,
+    assess,
+    classify_workday_candidate_title,
+    minimum_required_years,
+    select_jobs,
+)
 from src.filters import JobFilter
 from src.main import _job_lines, _sort_notification_jobs
 
@@ -32,6 +39,116 @@ def test_java_experience_boundaries(experience, expected):
     else:
         assert result.minimum_years == expected
         assert result.focus_rank == 0
+
+
+@pytest.mark.parametrize(("description", "expected"), [
+    # Employer history is not a candidate requirement.
+    ("We have over 25 years of experience serving clients. "
+     "You need 3 years of experience in Java.", 3),
+    ("Founded in 1998, our firm brings 25 years of industry experience.", None),
+    ("The company has 30 years of experience in banking.", None),
+    ("We've built 20 years of experience in payments.", None),
+    # Organisation wording still counts when it states a candidate requirement.
+    ("We are looking for someone with 8+ years of experience.", 8),
+    ("Our ideal candidate has 7 years of experience in Java.", 7),
+    ("We require a minimum of 6 years of experience.", 6),
+    ("Your experience: 4+ years building our platform.", 4),
+])
+def test_experience_ignores_employer_history(description, expected):
+    assert minimum_required_years("Java Developer", description) == expected
+
+
+def test_employer_history_does_not_reject_eligible_role():
+    result, reason = assess(
+        job("Java Developer"),
+        "<p>Our firm brings 25 years of experience in banking.</p>"
+        "<p>Skills: Java, Spring Boot. 3 years experience required.</p>",
+    )
+    assert reason == "included"
+    assert result.minimum_years == 3
+
+
+@pytest.mark.parametrize(("title", "description", "rank"), [
+    # Spring Boot is Java evidence in the title and in the description.
+    ("Spring Boot Developer", None, 0),
+    ("Software Engineer", "Spring Boot and React services.", 0),
+    # Description-confirmed Java backend without frontend evidence.
+    ("Software Engineer", "Build services in Java with Kafka.", 1),
+    ("Backend Engineer", "Microservices using Spring Boot and Hibernate.", 1),
+    # Unchanged: Java with frontend or full-stack evidence ranks first.
+    ("Software Engineer", "Java and Angular.", 0),
+    ("Software Engineer", "Java full stack development.", 0),
+])
+def test_java_and_spring_boot_evidence(title, description, rank):
+    result, _ = assess(job(title), description)
+    assert result is not None
+    assert result.focus_rank == rank
+
+
+def test_description_confirmed_java_backend_is_selected_not_rejected():
+    candidate = job(
+        "Software Engineer",
+        description="Build Java and Spring Boot microservices. 3 years of experience.",
+    )
+    matching, _, _, report = select_jobs([candidate], JobFilter(career_focus=True))
+    assert [match.focus_rank for match in matching] == [1]
+    assert report.rejected_jobs == []
+
+
+def test_javascript_backend_is_still_not_java_evidence():
+    candidate = job("Software Engineer", description="Node.js and JavaScript services.")
+    matching, _, _, report = select_jobs([candidate], JobFilter(career_focus=True))
+    assert matching == []
+    assert report.outcomes["stack_unconfirmed"] == 1
+
+
+@pytest.mark.parametrize(("title", "tags"), [
+    ("ASP.NET Developer", [".NET"]),
+    ("VB.NET Developer", [".NET"]),
+    (".NET Developer", [".NET"]),
+    ("Dotnetnuke Admin", []),
+    ("C# Developer", ["C#"]),
+])
+def test_dotnet_tags(title, tags):
+    assert _tags(title) == tags
+
+
+@pytest.mark.parametrize(("title", "expected"), [
+    ("Java Software Engineer", "direct_title_possible"),
+    ("Spring Boot Developer", "direct_title_possible"),
+    ("Full Stack Developer", "direct_title_possible"),
+    ("Computer Scientist II", "description_promotion_possible"),
+    # Accepted by career-focus title rules, so location must still be resolved.
+    ("Site Reliability Engineer", "description_promotion_possible"),
+    ("SRE - Cloud Platform", "description_promotion_possible"),
+    ("AI Engineer, Python", "direct_title_possible"),
+    ("Programmer Analyst", "description_promotion_possible"),
+    # Rejected by career-focus title rules regardless of location.
+    ("Software Engineer Intern", "selection_inert"),
+    ("Staff Backend Engineer", "selection_inert"),
+    ("Account Executive", "selection_inert"),
+    ("", "unknown"),
+    (None, "unknown"),
+])
+def test_workday_candidate_title_classification(title, expected):
+    assert classify_workday_candidate_title(title, JobFilter(career_focus=True)) == expected
+
+
+def test_workday_classifier_never_skips_a_title_selection_could_accept():
+    titles = [
+        "Site Reliability Engineer", "AI Engineer, Python", "Programmer Analyst",
+        "Data Engineer - Java", "Software Engineer", "Account Executive",
+        "Software Engineer Intern", "Lead Software Engineer",
+    ]
+    job_filter = JobFilter(career_focus=True)
+    for title in titles:
+        inert = classify_workday_candidate_title(title, job_filter) == "selection_inert"
+        _, _, _, report = select_jobs(
+            [job(title, description="Java and React. 3 years of experience.")],
+            job_filter,
+        )
+        selectable = report.outcomes["included"] > 0
+        assert not (inert and selectable), title
 
 
 def test_secondary_and_notification_tags():

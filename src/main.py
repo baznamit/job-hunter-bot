@@ -29,11 +29,14 @@ from models.company import ProviderType
 from research.discovery import discover_provider
 from research.loader import load_registry
 from research.validator import validate_candidate
-from src.career_focus import candidate_jobs, select_jobs
+from src.career_focus import (
+    candidate_jobs,
+    classify_workday_candidate_title,
+    select_jobs,
+)
 from src.detail_queue import CompanyDetailQueue, DetailQueue
 from src.description_diagnostics import (
     DescriptionPromotionReport,
-    classify_workday_candidate_title,
     enrich_near_misses,
     promotable_jobs,
 )

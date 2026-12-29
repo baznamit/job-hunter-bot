@@ -20,7 +20,7 @@ from src.main import (
     _run_company,
     _workday_health_line,
 )
-from src.description_diagnostics import classify_workday_candidate_title
+from src.career_focus import classify_workday_candidate_title
 from src.filters import JobFilter
 from src.providers.base import ProviderAdapter
 from src.providers.exceptions import ProviderTemporaryError, parse_retry_after
@@ -484,7 +484,9 @@ def test_retried_workday_enrichment_keeps_detailed_summary(capsys):
 
 
 def test_candidate_accounting_preserves_enrichment_behavior():
-    job_filter = JobFilter()
+    # Production selection path, so skipped enrichment is judged by the
+    # same rules that decide matches.
+    job_filter = JobFilter(career_focus=True)
     inputs = [
         {
             **_posting(index),
@@ -544,7 +546,7 @@ def test_candidate_accounting_preserves_enrichment_behavior():
             _company(),
         )
         with patch(
-            "src.description_diagnostics.fetch_description_text",
+            "src.career_focus._fetch_description",
             return_value="Java Spring Boot backend",
         ):
             matching, direct, promoted = _process_jobs_for_company(

@@ -455,15 +455,17 @@ def test_career_focus_uses_structured_evidence_without_http_requests():
 
     http.assert_not_called()
     assert report.detail_requests == 0
-    # Mumbai Java full stack (2+ years) qualifies; the 8+ year Senior role,
-    # the London role and the Java-only associate role do not.
-    assert [job.id for job in matching] == ["694188"]
+    # Mumbai Java full stack (2+ years) ranks first; the Java backend
+    # associate role (0+ years) qualifies at the secondary rank. The 8+ year
+    # Senior role and the London role do not qualify.
+    assert [job.id for job in matching] == ["694188", "1224035"]
     assert matching[0].minimum_years == 2.0
     assert matching[0].focus_rank == 0
+    assert matching[1].minimum_years == 0.0
+    assert matching[1].focus_rank == 1
     assert dict(report.outcomes) == {
-        "included": 1,
+        "included": 2,
         "over_5": 1,
-        "stack_unconfirmed": 1,
     }
 
 

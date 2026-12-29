@@ -124,39 +124,6 @@ def _description_title_is_eligible(
     return False
 
 
-def classify_workday_candidate_title(
-    title: object,
-    job_filter: JobFilter,
-) -> str:
-    if not isinstance(title, str) or not title.strip():
-        return "unknown"
-
-    include_match = job_filter._include_keyword_match(title)
-    exclude_match = job_filter._exclude_keyword_match(title)
-    seniority_match = job_filter._seniority_match(title)
-
-    if (
-        include_match
-        and exclude_match
-        and seniority_match
-    ):
-        return "direct_title_possible"
-
-    if (
-        not include_match
-        and exclude_match
-        and seniority_match
-        and _description_title_is_eligible(
-            title,
-            RejectionReason.INCLUDE_KEYWORD,
-            job_filter,
-        )
-    ):
-        return "description_promotion_possible"
-
-    return "selection_inert"
-
-
 @dataclass
 class EnrichedNearMiss:
     job: Job
