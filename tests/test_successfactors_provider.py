@@ -13,6 +13,10 @@ from models.company import (
     ProviderStatus,
     ProviderType,
 )
+from src.providers.exceptions import (
+    ProviderNotFoundError,
+    ProviderTemporaryError,
+)
 from src.providers.successfactors import (
     SuccessFactorsAdapter,
 )
@@ -914,3 +918,130 @@ def test_explicit_successfactors_empty_state_is_valid(mock_fetch_html):
     )
 
     assert SuccessFactorsAdapter()._fetch_raw(company) == []
+
+
+_EY_DETAIL = (
+    "<html><title>Software Engineer Job Details | EY</title>"
+    '<body><span class="jobdescription"><p>Build Java Spring Boot services.</p>'
+    "<p>Requires 3 years of experience.</p></span></body></html>"
+)
+
+
+def _ey_row_job(url="https://careers.ey.com/ey/job/Mumbai-Engineer/456/") -> Job:
+    # Listing rows give title and location only, no description.
+    return Job(
+        id="456",
+        title="Software Engineer",
+        company="Test Co",
+        location="Mumbai, MH, IN",
+        url=url,
+    )
+
+
+def _ey_company() -> Company:
+    return _company(
+        ProviderType.SUCCESSFACTORS,
+        base_url="https://careers.ey.com",
+        listing_path="/ey/search/",
+    )
+
+
+@patch.object(SuccessFactorsAdapter, "_fetch_html", return_value=_EY_DETAIL)
+def test_fetch_description_reads_posting_body_from_detail_page(mock_fetch_html):
+    company = _ey_company()
+    job = _ey_row_job()
+
+    description, attempts, retry_after = SuccessFactorsAdapter().fetch_description(
+        company, job, 5,
+    )
+
+    assert description == (
+        "<p>Build Java Spring Boot services.</p>"
+        "<p>Requires 3 years of experience.</p>"
+    )
+    assert (attempts, retry_after) == (1, 0.0)
+    mock_fetch_html.assert_called_once_with(str(job.url), company)
+
+
+@pytest.mark.parametrize(
+    ("url", "remaining"),
+    [
+        ("https://careers.ey.com/ey/job/Mumbai-Engineer/456/", 0),
+        ("https://other.example.com/ey/job/Mumbai-Engineer/456/", 5),
+    ],
+    ids=["no_budget", "foreign_host"],
+)
+@patch.object(SuccessFactorsAdapter, "_fetch_html")
+def test_fetch_description_makes_no_request_outside_budget_or_host(
+    mock_fetch_html, url, remaining,
+):
+    result = SuccessFactorsAdapter().fetch_description(
+        _ey_company(), _ey_row_job(url), remaining,
+    )
+
+    assert result == (None, 0, 0.0)
+    mock_fetch_html.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("error", "retry_after"),
+    [
+        (
+            ProviderTemporaryError(
+                "Test Co", "SuccessFactors", "429", status=429, retry_after="120",
+            ),
+            120.0,
+        ),
+        (ProviderNotFoundError("Test Co", "SuccessFactors", "https://careers.ey.com/x"), 0.0),
+        (requests.ConnectionError("reset"), 0.0),
+    ],
+    ids=["rate_limited", "not_found", "transport"],
+)
+@patch.object(SuccessFactorsAdapter, "_fetch_html")
+def test_fetch_description_failures_return_none_for_deferral(
+    mock_fetch_html, error, retry_after,
+):
+    mock_fetch_html.side_effect = error
+
+    result = SuccessFactorsAdapter().fetch_description(_ey_company(), _ey_row_job(), 5)
+
+    assert result == (None, 1, retry_after)
+
+
+@patch.object(
+    SuccessFactorsAdapter,
+    "_fetch_html",
+    return_value="<html><title>Search Jobs | EY</title><body>Expired</body></html>",
+)
+def test_fetch_description_without_body_element_returns_none(_mock_fetch_html):
+    assert SuccessFactorsAdapter().fetch_description(
+        _ey_company(), _ey_row_job(), 5,
+    ) == (None, 1, 0.0)
+
+
+@patch.object(SuccessFactorsAdapter, "_fetch_html", return_value=_EY_DETAIL)
+def test_listing_row_jobs_get_descriptions_through_career_focus(mock_fetch_html):
+    from src.detail_queue import CompanyDetailQueue
+    from src.main import _run_company
+
+    company = _ey_company()
+    job = _ey_row_job()
+    queue = CompanyDetailQueue({}, now=1_000)
+
+    with (
+        patch("src.main._fetch_jobs_with_recovery", return_value=([job], None)),
+        patch("src.career_focus._fetch_description") as page_fetch,
+    ):
+        result = _run_company(
+            company,
+            adapter=SuccessFactorsAdapter(),
+            job_filter=JobFilter(career_focus=True),
+            recovery_store=None,
+            recovery_settings={},
+            detail_queue=queue,
+        )
+
+    page_fetch.assert_not_called()
+    mock_fetch_html.assert_called_once()
+    assert [match.tech_tags for match in result.matching] == [["Java", "Spring Boot"]]
+    assert len(queue.records) == 1

@@ -9,6 +9,7 @@ from threading import local
 from urllib.parse import (
     urlencode,
     urljoin,
+    urlparse,
 )
 
 import requests
@@ -19,6 +20,7 @@ from models import Job
 from models.company import Company
 
 from .base import ProviderAdapter
+from .exceptions import ProviderError, ProviderTemporaryError
 
 
 _TIMEOUT = 30
@@ -29,7 +31,7 @@ _LISTING_FACET_WORKERS = 3
 
 class SuccessFactorsAdapter(ProviderAdapter):
     provider_name = "SuccessFactors"
-    description_fetch = "page"
+    description_fetch = "provider"
 
     def __init__(self) -> None:
         self._thread_local = local()
@@ -784,6 +786,43 @@ class SuccessFactorsAdapter(ProviderAdapter):
 
         return job_urls
 
+    @staticmethod
+    def _extract_description(
+        page_html: str,
+    ) -> str | None:
+        description_node = BeautifulSoup(page_html, "html.parser").select_one(
+            '[itemprop="description"], .jobdescription'
+        )
+        if description_node is None:
+            return None
+        return description_node.decode_contents().strip() or None
+
+    def fetch_description(
+        self,
+        company: Company,
+        job: Job,
+        remaining: int,
+    ) -> tuple[str | None, int, float]:
+        """Fetch the posting body for a job built from a listing row.
+
+        Listing rows carry only title and location; the detail page holds
+        the full body in the same element _fetch_job_detail reads. Failures
+        return None so career focus defers the job instead of rejecting it.
+        """
+        url = str(job.url)
+        base_host = urlparse(company.provider.config.base_url or "").hostname
+        if remaining < 1 or not base_host or urlparse(url).hostname != base_host:
+            return None, 0, 0.0
+
+        try:
+            page_html = self._fetch_html(url, company)
+        except ProviderTemporaryError as exc:
+            return None, 1, float(exc.retry_after_seconds or 0.0)
+        except (ProviderError, requests.RequestException):
+            return None, 1, 0.0
+
+        return self._extract_description(page_html), 1, 0.0
+
     def _fetch_job_detail(
         self,
         company: Company,
@@ -802,14 +841,7 @@ class SuccessFactorsAdapter(ProviderAdapter):
             if not title:
                 return None, "missing_title"
 
-            description_node = BeautifulSoup(page_html, "html.parser").select_one(
-                '[itemprop="description"], .jobdescription'
-            )
-            description = (
-                description_node.decode_contents().strip()
-                if description_node is not None
-                else None
-            )
+            description = self._extract_description(page_html)
 
             return Job(
                 id=self._extract_job_code(
