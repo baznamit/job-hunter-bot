@@ -797,6 +797,135 @@ def test_hcltech_pagination_allows_partial_id_overlap(
     assert session.post.call_count == 2
 
 
+_HCL_JOB_URL = "https://careers.hcltech.com/job/Software-Engineer/85524-en_US"
+_HCL_PAGE = (
+    '<html><body><div itemprop="description">Related jobs teaser</div>'
+    '<div itemscope itemtype="http://schema.org/JobPosting">'
+    '<h1 itemprop="title">Software Engineer</h1>'
+    '<span itemprop="description"><p>Build Java Spring Boot services.</p>'
+    "<p>Requires 3 years of experience.</p></span>"
+    "</div></body></html>"
+)
+
+
+def _hcl_job(url=_HCL_JOB_URL):
+    from models import Job
+
+    return Job(
+        id="85524",
+        title="Software Engineer",
+        company="HCLTECH",
+        location="Bengaluru, India",
+        url=url,
+    )
+
+
+def _hcl_page_response(text=_HCL_PAGE, status=200, url=_HCL_JOB_URL, headers=None):
+    response = Mock()
+    response.status_code = status
+    response.url = url
+    response.text = text
+    response.headers = headers or {}
+    response.raise_for_status = Mock(
+        side_effect=(
+            requests.HTTPError(f"{status} error") if status >= 400 else None
+        )
+    )
+    return response
+
+
+@patch("src.providers.hcltech.requests.get")
+def test_hcl_fetch_description_reads_job_posting_microdata(mock_get):
+    mock_get.return_value = _hcl_page_response()
+
+    description, attempts, retry_after = HCLTechAdapter().fetch_description(
+        company("hcltech"), _hcl_job(), 5,
+    )
+
+    # The description inside the JobPosting scope wins over earlier teasers.
+    assert description == (
+        "<p>Build Java Spring Boot services.</p>"
+        "<p>Requires 3 years of experience.</p>"
+    )
+    assert (attempts, retry_after) == (1, 0.0)
+    assert mock_get.call_args.args == (_HCL_JOB_URL,)
+    assert mock_get.call_args.kwargs["headers"]["User-Agent"] == (
+        "Mozilla/5.0 (compatible; JobHunterBot/1.0)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "remaining"),
+    [
+        (_HCL_JOB_URL, 0),
+        ("https://www.hcltech.com/job/Software-Engineer/85524-en_US", 5),
+        ("https://careers.hcltech.com/search/?q=java", 5),
+    ],
+    ids=["no_budget", "foreign_host", "not_a_job_path"],
+)
+@patch("src.providers.hcltech.requests.get")
+def test_hcl_fetch_description_makes_no_request_outside_budget_or_job_pages(
+    mock_get, url, remaining,
+):
+    assert HCLTechAdapter().fetch_description(
+        company("hcltech"), _hcl_job(url), remaining,
+    ) == (None, 0, 0.0)
+    mock_get.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("response_or_error", "retry_after"),
+    [
+        (_hcl_page_response(status=429, headers={"Retry-After": "90"}), 90.0),
+        (_hcl_page_response(status=404), 0.0),
+        (_hcl_page_response(status=403), 0.0),
+        (requests.ConnectionError("reset"), 0.0),
+        (_hcl_page_response(url="https://www.hcltech.com/careers"), 0.0),
+        (_hcl_page_response(text="<html><body>Job not found</body></html>"), 0.0),
+    ],
+    ids=["rate_limited", "not_found", "forbidden", "transport", "redirected", "no_body"],
+)
+@patch("src.providers.hcltech.requests.get")
+def test_hcl_fetch_description_failures_return_none_for_deferral(
+    mock_get, response_or_error, retry_after,
+):
+    if isinstance(response_or_error, Exception):
+        mock_get.side_effect = response_or_error
+    else:
+        mock_get.return_value = response_or_error
+
+    assert HCLTechAdapter().fetch_description(
+        company("hcltech"), _hcl_job(), 5,
+    ) == (None, 1, retry_after)
+
+
+@patch("src.providers.hcltech.requests.get")
+def test_hcl_untagged_title_is_confirmed_through_career_focus(mock_get, tmp_path):
+    from src.detail_queue import CompanyDetailQueue
+
+    mock_get.return_value = _hcl_page_response()
+    queue = CompanyDetailQueue({}, now=1_000)
+
+    with (
+        patch("src.main._fetch_jobs_with_recovery", return_value=([_hcl_job()], None)),
+        patch("src.career_focus._fetch_description") as page_fetch,
+    ):
+        result = _run_company(
+            company("hcltech"),
+            adapter=HCLTechAdapter(),
+            job_filter=JobFilter(career_focus=True),
+            recovery_store=None,
+            recovery_settings={},
+            notified_store=SeenStore(tmp_path / "seen.json"),
+            detail_queue=queue,
+        )
+
+    page_fetch.assert_not_called()
+    mock_get.assert_called_once()
+    assert [match.tech_tags for match in result.matching] == [["Java", "Spring Boot"]]
+    assert len(queue.records) == 1
+
+
 def test_ibm_payload():
     payload = IBMAdapter._payload(
         "Java", 2, 30

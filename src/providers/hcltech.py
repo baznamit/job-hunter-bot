@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 from datetime import datetime
+import re
+from urllib.parse import urlsplit
 
 import requests
+from bs4 import BeautifulSoup
 
 from models import Job
 from models.company import Company
 from src.hcltech_urls import canonical_hcltech_job_url
 from .base import ProviderAdapter
+from .exceptions import ProviderError, ProviderTemporaryError
 
 API = (
     "https://careers.hcltech.com"
@@ -16,11 +20,67 @@ API = (
 
 BASE = "https://careers.hcltech.com"
 TIMEOUT = (10, 30)
+_HOST = "careers.hcltech.com"
+_JOB_POSTING = re.compile("JobPosting", re.IGNORECASE)
 
 
 class HCLTechAdapter(ProviderAdapter):
     provider_name = "HCLTech"
-    description_fetch = "page"
+    description_fetch = "provider"
+
+    @staticmethod
+    def _extract_description(page_html: str) -> str | None:
+        # Posting pages are server-rendered with schema.org microdata, not
+        # JSON-LD, so the generic page fetch never found a description.
+        soup = BeautifulSoup(page_html, "html.parser")
+        scope = soup.find(attrs={"itemtype": _JOB_POSTING}) or soup
+        node = scope.select_one('[itemprop="description"]')
+        if node is None:
+            return None
+        return node.decode_contents().strip() or None
+
+    def fetch_description(
+        self,
+        company: Company,
+        job: Job,
+        remaining: int,
+    ) -> tuple[str | None, int, float]:
+        """Return the posting body, HTTP attempts and minimum retry delay.
+
+        Failures return None so career focus defers the job instead of
+        rejecting it.
+        """
+        url = str(job.url)
+        parts = urlsplit(url)
+        if (
+            remaining < 1
+            or parts.scheme != "https"
+            or parts.hostname != _HOST
+            or not parts.path.startswith("/job/")
+        ):
+            return None, 0, 0.0
+
+        try:
+            response = requests.get(
+                url,
+                headers={
+                    "User-Agent": "Mozilla/5.0 (compatible; JobHunterBot/1.0)",
+                    "Accept": "text/html,application/xhtml+xml",
+                },
+                timeout=TIMEOUT,
+                allow_redirects=True,
+            )
+            self._check_response(response, company)
+        except ProviderTemporaryError as exc:
+            return None, 1, float(exc.retry_after_seconds or 0.0)
+        except (ProviderError, requests.RequestException):
+            return None, 1, 0.0
+
+        # An expired posting may redirect to a search or landing page.
+        if urlsplit(response.url).hostname != _HOST:
+            return None, 1, 0.0
+
+        return self._extract_description(response.text), 1, 0.0
 
     @staticmethod
     def _payload(page: int, keyword: str) -> dict:
