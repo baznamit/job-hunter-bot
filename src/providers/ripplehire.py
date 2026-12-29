@@ -19,6 +19,7 @@ class RippleHireAdapter(ProviderAdapter):
     """Fetch public career-site jobs from RippleHire's candidate API."""
 
     provider_name = "RippleHire"
+    description_fetch = "none"
 
     def _configuration(
         self,

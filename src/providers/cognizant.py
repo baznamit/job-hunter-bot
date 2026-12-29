@@ -16,6 +16,7 @@ _TIMEOUT = 45
 
 class CognizantAdapter(ProviderAdapter):
     provider_name = "Cognizant"
+    description_fetch = "page"
 
     def _fetch_raw(
         self,

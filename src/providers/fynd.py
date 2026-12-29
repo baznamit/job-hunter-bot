@@ -14,6 +14,7 @@ _TIMEOUT = 30
 
 class FyndAdapter(ProviderAdapter):
     provider_name = "Fynd Careers"
+    description_fetch = "page"
 
     def _fetch_raw(
         self,

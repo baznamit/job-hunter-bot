@@ -119,6 +119,7 @@ class EightfoldAdapter(ProviderAdapter):
     """
 
     provider_name = "Eightfold"
+    description_fetch = "page"
 
     def _endpoint(
         self,

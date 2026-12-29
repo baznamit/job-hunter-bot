@@ -39,6 +39,7 @@ SOURCE = [
 
 class IBMAdapter(ProviderAdapter):
     provider_name = "IBM"
+    description_fetch = "page"
 
     @staticmethod
     def _posting_description(item: dict) -> str | None:

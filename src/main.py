@@ -1202,6 +1202,7 @@ def _run_company(
                 for job in candidates
             ]
 
+        description_fetch = getattr(type(adapter), "description_fetch", "page")
         (
             matching,
             direct_count,
@@ -1209,10 +1210,12 @@ def _run_company(
         ) = _process_jobs_for_company(
             candidates,
             job_filter,
-            fetch_missing_descriptions=not uses_provider_enrichment,
+            fetch_missing_descriptions=(
+                not uses_provider_enrichment and description_fetch != "none"
+            ),
             fetch_detail=(
                 lambda job, remaining: adapter.fetch_description(company, job, remaining)
-            ) if isinstance(adapter, WorkdayAdapter) else None,
+            ) if description_fetch == "provider" else None,
             detail_queue=detail_queue,
             rejected_jobs=result.rejected_jobs,
         )

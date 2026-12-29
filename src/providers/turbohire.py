@@ -17,6 +17,7 @@ class TurboHireAdapter(ProviderAdapter):
     """Adapter for TurboHire's public career page job feed."""
 
     provider_name = "TurboHire"
+    description_fetch = "page"
 
     @staticmethod
     def _site_url(company: Company) -> str:

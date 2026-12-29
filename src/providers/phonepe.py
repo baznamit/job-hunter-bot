@@ -15,6 +15,7 @@ _DEFAULT_API_URL = (
 class PhonePeAdapter(ProviderAdapter):
 
     provider_name = "PhonePe"
+    description_fetch = "page"
 
     def _api_url(
         self,

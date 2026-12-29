@@ -29,6 +29,7 @@ _LISTING_FACET_WORKERS = 3
 
 class SuccessFactorsAdapter(ProviderAdapter):
     provider_name = "SuccessFactors"
+    description_fetch = "page"
 
     def __init__(self) -> None:
         self._thread_local = local()

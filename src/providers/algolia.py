@@ -14,6 +14,7 @@ _MAX_PAGES = 100
 
 class AlgoliaAdapter(ProviderAdapter):
     provider_name = "Algolia"
+    description_fetch = "page"
 
     def _endpoint(
         self,

@@ -25,6 +25,7 @@ _JOB_PATH = re.compile(
 
 class AtlassianAdapter(ProviderAdapter):
     provider_name = "Atlassian"
+    description_fetch = "page"
 
     def _get_html(self, url: str, company: Company) -> str:
         response = requests.get(

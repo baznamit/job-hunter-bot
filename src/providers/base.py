@@ -31,6 +31,13 @@ class ProviderAdapter(ABC):
 
     provider_name = "ATS"
 
+    # How career focus obtains a description the inventory did not include.
+    # Every adapter declares this explicitly (enforced by tests):
+    #   "page":     generic posting-page fetch (JSON-LD, SmartRecruiters API)
+    #   "provider": this adapter's fetch_description(company, job, remaining)
+    #   "none":     no known public source; make no description requests
+    description_fetch = "page"
+
     @staticmethod
     def _emit_diagnostic(*args, **kwargs) -> None:
         try:
@@ -54,6 +61,20 @@ class ProviderAdapter(ABC):
         already notified. The default keeps existing adapter behavior.
         """
         return self.fetch_jobs(company)
+
+    def fetch_description(
+        self,
+        company: Company,
+        job: Job,
+        remaining: int,
+    ) -> tuple[str | None, int, float]:
+        """Return (description, HTTP attempts, minimum retry delay).
+
+        Implement this and set ``description_fetch = "provider"`` when the
+        provider has its own public description source. ``remaining`` is the
+        caller's request budget; never make more attempts than that.
+        """
+        raise NotImplementedError
 
     def validate(self, company: Company) -> bool:
         """

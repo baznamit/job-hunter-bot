@@ -21,6 +21,7 @@ _USER_AGENT = (
 
 class CapcoAdapter(ProviderAdapter):
     provider_name = "Capco"
+    description_fetch = "page"
 
     @staticmethod
     def _settings(company: Company) -> tuple[str, str, int, int]:

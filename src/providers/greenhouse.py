@@ -16,6 +16,7 @@ _DETAIL_WORKERS = 4
 class GreenhouseAdapter(ProviderAdapter):
 
     provider_name = "Greenhouse"
+    description_fetch = "page"
 
     def _fetch_raw(self, company: Company) -> dict:
         board = company.provider.config.board

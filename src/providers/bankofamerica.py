@@ -29,6 +29,7 @@ class BankOfAmericaAdapter(
     provider_name = (
         "Bank of America Careers"
     )
+    description_fetch = "page"
 
     def _base_url(
         self,

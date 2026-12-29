@@ -22,6 +22,7 @@ _USER_AGENT = (
 
 class PhenomAdapter(ProviderAdapter):
     provider_name = "Phenom"
+    description_fetch = "page"
 
     @staticmethod
     def _settings(

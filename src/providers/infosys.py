@@ -43,6 +43,7 @@ class InfosysAdapter(ProviderAdapter):
     """
 
     provider_name = "Infosys"
+    description_fetch = "page"
 
     @staticmethod
     def _config_url(company: Company) -> str:

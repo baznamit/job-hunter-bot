@@ -57,6 +57,7 @@ class _Settings:
 
 class ZwayamAdapter(ProviderAdapter):
     provider_name = "Zwayam"
+    description_fetch = "page"
 
     def __init__(
         self,

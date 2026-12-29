@@ -17,6 +17,7 @@ _MAX_PAGES = 500
 
 class TalentBrewAdapter(ProviderAdapter):
     provider_name = "TalentBrew"
+    description_fetch = "page"
 
     def _headers(self) -> dict[str, str]:
         return {

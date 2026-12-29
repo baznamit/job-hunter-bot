@@ -48,6 +48,7 @@ query GetRoles($searchQueryInput: RoleSearchQueryInput!) {
 class HigherAdapter(ProviderAdapter):
 
     provider_name = "Higher"
+    description_fetch = "page"
 
     def _headers(
         self,

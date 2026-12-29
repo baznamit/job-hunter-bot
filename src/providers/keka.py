@@ -12,6 +12,7 @@ _TIMEOUT = 20
 class KekaAdapter(ProviderAdapter):
 
     provider_name = "Keka"
+    description_fetch = "page"
 
     def _api_url(
         self,

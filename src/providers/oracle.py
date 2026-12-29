@@ -27,6 +27,7 @@ _DETAIL_WORKERS = 4
 class OracleAdapter(ProviderAdapter):
 
     provider_name = "Oracle Recruiting Cloud"
+    description_fetch = "page"
 
     def _headers(self) -> dict[str, str]:
         return {

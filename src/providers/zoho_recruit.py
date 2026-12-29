@@ -14,6 +14,7 @@ class ZohoRecruitAdapter(
     ProviderAdapter
 ):
     provider_name = "Zoho Recruit"
+    description_fetch = "page"
 
     def _fetch_raw(
         self,

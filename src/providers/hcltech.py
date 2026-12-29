@@ -20,6 +20,7 @@ TIMEOUT = (10, 30)
 
 class HCLTechAdapter(ProviderAdapter):
     provider_name = "HCLTech"
+    description_fetch = "page"
 
     @staticmethod
     def _payload(page: int, keyword: str) -> dict:

@@ -19,6 +19,7 @@ class DarwinboxAdapter(ProviderAdapter):
     """Adapter for Darwinbox public job feeds, verified with Upstox."""
 
     provider_name = "Darwinbox"
+    description_fetch = "none"
 
     def _fetch_raw(self, company: Company) -> dict:
         response = requests.get(

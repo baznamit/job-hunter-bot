@@ -35,6 +35,7 @@ class PublicisSapientAdapter(ProviderAdapter):
     """
 
     provider_name = "Publicis Sapient"
+    description_fetch = "page"
 
     @staticmethod
     def _params(country: str, start: int, rows: int) -> dict:

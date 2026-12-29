@@ -326,6 +326,7 @@ class _RequestStats:
 class WorkdayAdapter(ProviderAdapter):
 
     provider_name = "Workday"
+    description_fetch = "provider"
 
     def __init__(
         self,

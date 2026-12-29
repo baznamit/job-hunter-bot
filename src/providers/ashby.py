@@ -14,6 +14,7 @@ _TIMEOUT = 20
 class AshbyAdapter(ProviderAdapter):
 
     provider_name = "Ashby"
+    description_fetch = "page"
 
     def _fetch_raw(self, company: Company) -> dict:
         org = company.provider.config.organization

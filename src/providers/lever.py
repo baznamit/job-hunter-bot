@@ -19,6 +19,7 @@ _DETAIL_WORKERS = 4
 class LeverAdapter(ProviderAdapter):
 
     provider_name = "Lever"
+    description_fetch = "page"
     inventory_has_location = False
 
     def _fetch_raw(self, company: Company) -> list[dict]:

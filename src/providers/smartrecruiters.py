@@ -15,6 +15,7 @@ _PAGE_SIZE = 100
 class SmartRecruitersAdapter(ProviderAdapter):
 
     provider_name = "SmartRecruiters"
+    description_fetch = "page"
 
     def _fetch_raw(self, company: Company) -> dict:
         identifier = company.provider.config.company_identifier

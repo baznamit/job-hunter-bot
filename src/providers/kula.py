@@ -47,6 +47,7 @@ class KulaAdapter(ProviderAdapter):
     """
 
     provider_name = "Kula"
+    description_fetch = "page"
 
     def _board_url(
         self,
