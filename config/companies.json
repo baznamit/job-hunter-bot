@@ -1936,6 +1936,7 @@
         "config": {
           "api_url": "https://www.capco.com/api/jobs/getjobs",
           "public_base_url": "https://www.capco.com/en/Careers/Job%20Search/Office%20Detail",
+          "board": "capco",
           "page_size": 100,
           "max_pages": 20
         }
@@ -1943,7 +1944,7 @@
       "locations": [],
       "roles": [],
       "supports_remote": false,
-      "notes": "Official Capco jobs API. Live pagination verified on 2026-12-18: 659 unique jobs across 7 pages, including Java Full Stack Developer roles in Bengaluru and Mumbai."
+      "notes": "Official Capco jobs API. Live pagination verified on 2026-12-18: 659 unique jobs across 7 pages, including Java Full Stack Developer roles in Bengaluru and Mumbai. Descriptions come from the public Greenhouse job API for board 'capco', the board embedded on Capco's job page (read-only probe: job ID matched, 6.6k-char body)."
     },
     {
       "id": "nttdata",

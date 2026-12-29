@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import html
+import re
 from urllib.parse import urlencode, urlsplit
 
 import requests
@@ -8,8 +10,11 @@ from models import Job
 from models.company import Company
 
 from .base import ProviderAdapter
+from .exceptions import ProviderError, ProviderTemporaryError
 
 _TIMEOUT = (10, 30)
+_GREENHOUSE_JOB_API = "https://boards-api.greenhouse.io/v1/boards/{board}/jobs/{job_id}"
+_BOARD_TOKEN = re.compile(r"[A-Za-z0-9_-]+")
 _DEFAULT_PAGE_SIZE = 100
 _DEFAULT_MAX_PAGES = 20
 _USER_AGENT = (
@@ -21,7 +26,55 @@ _USER_AGENT = (
 
 class CapcoAdapter(ProviderAdapter):
     provider_name = "Capco"
-    description_fetch = "page"
+    description_fetch = "provider"
+
+    def fetch_description(
+        self,
+        company: Company,
+        job: Job,
+        remaining: int,
+    ) -> tuple[str | None, int, float]:
+        """Fetch the posting body from Capco's public Greenhouse board.
+
+        The Capco jobs API has no description and the public job page is a
+        Greenhouse embed shell, so the body comes from the Greenhouse job
+        API for the board embedded on Capco's site. Failures return None so
+        career focus defers the job instead of rejecting it.
+        """
+        board = (company.provider.config.board or "").strip()
+        job_id = str(job.id).strip()
+        if (
+            remaining < 1
+            or not _BOARD_TOKEN.fullmatch(board)
+            or not job_id.isdigit()
+        ):
+            return None, 0, 0.0
+
+        try:
+            response = requests.get(
+                _GREENHOUSE_JOB_API.format(board=board, job_id=job_id),
+                headers={
+                    "User-Agent": "Mozilla/5.0 (compatible; JobHunterBot/1.0)",
+                    "Accept": "application/json",
+                },
+                timeout=_TIMEOUT,
+            )
+            self._check_response(response, company)
+            body = response.json()
+        except ProviderTemporaryError as exc:
+            return None, 1, float(exc.retry_after_seconds or 0.0)
+        except (ProviderError, requests.RequestException, ValueError):
+            return None, 1, 0.0
+
+        if not isinstance(body, dict) or str(body.get("id")) != job_id:
+            return None, 1, 0.0
+
+        content = body.get("content")
+        if not isinstance(content, str) or not content.strip():
+            return None, 1, 0.0
+
+        # The Greenhouse job API returns the HTML body entity-escaped.
+        return html.unescape(content).strip(), 1, 0.0
 
     @staticmethod
     def _settings(company: Company) -> tuple[str, str, int, int]:
