@@ -1062,9 +1062,10 @@
       "over_limit_until": 0
     },
     "31ecf8da006847561693a8ddde1df94a245953c8fa744f55f7fb50ed8284c2e4": {
-      "due": 1798577054,
-      "failures": 25,
-      "observed": 1798577055
+      "due": 1798584277,
+      "failures": 0,
+      "observed": 1798580677,
+      "over_limit_until": 0
     },
     "3b20932a6bb04e37adea3116cca586d9895460c40483d323c88395d4f8772328": {
       "due": 1797965007,
@@ -1100,9 +1101,10 @@
       "over_limit_until": 0
     },
     "4ce087fbb2d2017b05df37723f8704d1aaeff31bd79f889afa936a3641fcfd8c": {
-      "due": 1798577054,
-      "failures": 25,
-      "observed": 1798577055
+      "due": 1798667077,
+      "failures": 0,
+      "observed": 1798580677,
+      "over_limit_until": 0
     },
     "4d4f26a6cd8a6a73cbc41c9e661b090a7b3fdcdeb4cf5a0b3e1b9ae53309cf8d": {
       "due": 1798231407,
@@ -1121,9 +1123,10 @@
       "observed": 1798220604
     },
     "67846738f8dc682ea352d015730ecb065fa954ba718d57475e1e20d5f6488a7b": {
-      "due": 1798577054,
-      "failures": 17,
-      "observed": 1798577055
+      "due": 1798667077,
+      "failures": 0,
+      "observed": 1798580677,
+      "over_limit_until": 0
     },
     "6aab3fcc451705294198c93f33e63cc0b8a6687daa5797783cc53bebaa25a2d7": {
       "due": 1798645456,
@@ -1380,17 +1383,17 @@
     "4aa6fd02ecefa25ad6fc7de1a06d760d64523fb2c7a10cfbb244efa2b0099bc1": {
       "due": 1798598661,
       "failures": 30,
-      "observed": 1798577055
+      "observed": 1798580677
     },
     "8e4c9cc07b3b927c72458f32e6507b981b1dad44d28fc9dfca99636bab5e170c": {
       "due": 1798598661,
       "failures": 30,
-      "observed": 1798577055
+      "observed": 1798580677
     },
     "d235e4de2109a6a581ae86a3dd40ead399df51bd4c778d3d96d5ca38b044adf3": {
       "due": 1798598661,
       "failures": 30,
-      "observed": 1798577055
+      "observed": 1798580677
     }
   },
   "generalmills": {
@@ -1555,7 +1558,7 @@
     "270035e24315ad75ef3783e4fb4db1f5e0e24e8d1c90ceab99ddf785fd26d5c7": {
       "due": 1798598661,
       "failures": 24,
-      "observed": 1798577055
+      "observed": 1798580677
     }
   },
   "hcltech": {
