@@ -207,6 +207,24 @@ class KekaAdapter(ProviderAdapter):
         except ValueError:
             return None
 
+    @staticmethod
+    def _description(
+        item: dict,
+    ) -> str | None:
+        # The embed listing carries the full posting body as HTML, so career
+        # focus needs no page request (Keka pages have no JSON-LD).
+        value = item.get(
+            "description"
+        )
+
+        if (
+            isinstance(value, str)
+            and value.strip()
+        ):
+            return value
+
+        return None
+
     def _job_url(
         self,
         item: dict,
@@ -286,6 +304,9 @@ class KekaAdapter(ProviderAdapter):
                         self._employment_type(
                             item
                         )
+                    ),
+                    description=self._description(
+                        item
                     ),
                 )
             )

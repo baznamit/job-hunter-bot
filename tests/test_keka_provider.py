@@ -1,4 +1,10 @@
+from unittest.mock import patch
+
+import pytest
+
 from models.company import Company
+from src.career_focus import select_jobs
+from src.filters import JobFilter
 from src.providers.keka import KekaAdapter
 
 def _company():
@@ -90,6 +96,51 @@ def test_keka_parses_job():
         == "2"
     )
     assert job.posted_at is not None
+    assert job.description is None
+
+
+def test_keka_maps_listing_description_for_career_focus():
+    adapter = KekaAdapter()
+    raw = [
+        {
+            "id": 145340,
+            "title": "Software Engineer",
+            "jobLocations": [
+                {"city": "Mumbai", "state": "MH", "countryName": "India"},
+            ],
+            "description": (
+                "<p>Build Java and Spring Boot services.</p>"
+                "<p>Requires 3 years of experience.</p>"
+            ),
+            "excerpt": "Build Java and Spring Boot services.",
+        }
+    ]
+
+    jobs = adapter.parse(raw, _company())
+
+    assert jobs[0].description == raw[0]["description"]
+    assert jobs[0].description_incomplete is False
+
+    with patch("src.career_focus._fetch_description") as page_fetch:
+        matching, _, _, report = select_jobs(
+            jobs,
+            JobFilter(career_focus=True),
+        )
+
+    page_fetch.assert_not_called()
+    assert report.detail_requests == 0
+    assert [job.id for job in matching] == ["145340"]
+    assert matching[0].tech_tags == ["Java", "Spring Boot"]
+
+
+@pytest.mark.parametrize("value", [None, "", "   ", 42, {"html": "x"}])
+def test_keka_ignores_missing_or_malformed_description(value):
+    raw = [{"id": 1, "title": "Software Engineer", "description": value}]
+
+    jobs = KekaAdapter().parse(raw, _company())
+
+    assert len(jobs) == 1
+    assert jobs[0].description is None
 
 
 def test_keka_handles_multiple_locations():
