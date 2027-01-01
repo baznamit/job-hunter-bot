@@ -1412,19 +1412,19 @@
   },
   "fynd": {
     "4aa6fd02ecefa25ad6fc7de1a06d760d64523fb2c7a10cfbb244efa2b0099bc1": {
-      "due": 1798782199,
-      "failures": 36,
-      "observed": 1798782197
+      "due": 1798814595,
+      "failures": 37,
+      "observed": 1798785795
     },
     "8e4c9cc07b3b927c72458f32e6507b981b1dad44d28fc9dfca99636bab5e170c": {
-      "due": 1798782199,
-      "failures": 36,
-      "observed": 1798782197
+      "due": 1798814595,
+      "failures": 37,
+      "observed": 1798785795
     },
     "d235e4de2109a6a581ae86a3dd40ead399df51bd4c778d3d96d5ca38b044adf3": {
-      "due": 1798782199,
-      "failures": 36,
-      "observed": 1798782197
+      "due": 1798814595,
+      "failures": 37,
+      "observed": 1798785795
     }
   },
   "generalmills": {
@@ -1587,9 +1587,9 @@
   },
   "goldmansachs": {
     "270035e24315ad75ef3783e4fb4db1f5e0e24e8d1c90ceab99ddf785fd26d5c7": {
-      "due": 1798782199,
-      "failures": 30,
-      "observed": 1798778596
+      "due": 1798814595,
+      "failures": 31,
+      "observed": 1798785795
     }
   },
   "hcltech": {
